@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest';
+import { createEngine, parseBestMove, type WorkerLike } from '../src/ai/engine';
+import { LEVELS } from '../src/ai/levels';
+
+/** Заглушка Stockfish: handshake и stop отвечает сама, а bestmove отдаёт, когда тест вызовет `answer`. */
+function fakeWorker() {
+  const sent: string[] = [];
+  const w: WorkerLike & { answer(line: string): void } = {
+    onmessage: null,
+    postMessage(line) {
+      sent.push(line);
+      const reply = (s: string) => queueMicrotask(() => w.answer(s));
+      if (line === 'uci') reply('uciok');
+      if (line === 'isready') reply('readyok');
+      if (line === 'stop') reply('bestmove e2e4');
+    },
+    terminate() {},
+    answer: (line) => w.onmessage?.({ data: line } as MessageEvent),
+  };
+  return { w, sent };
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+describe('parseBestMove', () => {
+  it('обычный ход и ход с ponder', () => {
+    expect(parseBestMove('bestmove e2e4')).toEqual({ from: 'e2', to: 'e4', promotion: undefined });
+    expect(parseBestMove('bestmove g1f3 ponder d7d5')).toEqual({ from: 'g1', to: 'f3', promotion: undefined });
+  });
+  it('превращение', () => {
+    expect(parseBestMove('bestmove e7e8q')).toEqual({ from: 'e7', to: 'e8', promotion: 'q' });
+  });
+  it('нет хода и мусор → null', () => {
+    expect(parseBestMove('bestmove (none)')).toBeNull();
+    expect(parseBestMove('info depth 5')).toBeNull();
+  });
+});
+
+describe('createEngine', () => {
+  it('handshake, затем уровень, позиция и go; возвращает ход', async () => {
+    const { w, sent } = fakeWorker();
+    const engine = createEngine(w);
+    const p = engine.bestMove('FEN-1', LEVELS[1]);
+    await tick();
+    expect(sent).toEqual([
+      'uci', 'isready',
+      `setoption name Skill Level value ${LEVELS[1].skill}`,
+      'position fen FEN-1',
+      `go movetime ${LEVELS[1].movetime}`,
+    ]);
+    w.answer('info depth 3');
+    w.answer('bestmove d2d4 ponder d7d5');
+    expect(await p).toEqual({ from: 'd2', to: 'd4', promotion: undefined });
+  });
+
+  it('cancel: ответ устаревшего расчёта отбрасывается, следующий запрос работает', async () => {
+    const { w, sent } = fakeWorker();
+    const engine = createEngine(w);
+    const first = engine.bestMove('A', LEVELS[0]);
+    await tick();
+    engine.cancel(); // шлёт stop, заглушка отвечает bestmove
+    expect(await first).toBeNull();
+    expect(sent).toContain('stop');
+
+    const second = engine.bestMove('B', LEVELS[0]);
+    await tick();
+    w.answer('bestmove a2a3');
+    expect(await second).toEqual({ from: 'a2', to: 'a3', promotion: undefined });
+  });
+
+  it('cancel без расчёта ничего не шлёт', async () => {
+    const { w, sent } = fakeWorker();
+    const engine = createEngine(w);
+    await tick();
+    engine.cancel();
+    expect(sent).not.toContain('stop');
+  });
+});

@@ -1,0 +1,118 @@
+import type { PromotionType } from '../game/game';
+import type { Level } from './levels';
+
+export interface EngineMove {
+  from: string;
+  to: string;
+  promotion?: PromotionType;
+}
+
+/** Что нужно от Web Worker: в тестах подставляем заглушку. */
+export interface WorkerLike {
+  postMessage(line: string): void;
+  onmessage: ((e: MessageEvent) => void) | null;
+  terminate(): void;
+}
+
+/** "bestmove e7e8q ponder ..." → ход; null для "bestmove (none)" и чужих строк. */
+export function parseBestMove(line: string): EngineMove | null {
+  const m = /^bestmove ([a-h][1-8])([a-h][1-8])([qrbn])?(?:\s|$)/.exec(line.trim());
+  return m ? { from: m[1], to: m[2], promotion: m[3] as PromotionType | undefined } : null;
+}
+
+const EVAL_MOVETIME = 500; // мс на оценку позиции при предложении ничьей
+
+/** "info ... score cp 35 ..." → 35; "score mate 3" → ±100000; иначе null. */
+export function parseScore(line: string): number | null {
+  const m = /^info .*\bscore (cp|mate) (-?\d+)/.exec(line);
+  if (!m) return null;
+  const n = Number(m[2]);
+  return m[1] === 'cp' ? n : n > 0 ? 100000 : -100000;
+}
+
+/** UCI-обёртка над worker. Ходы считаются по одному: новый запрос ждёт конца предыдущего. */
+export function createEngine(worker: WorkerLike) {
+  const waiters: Array<(line: string) => void> = [];
+  worker.onmessage = (e) => {
+    if (typeof e.data !== 'string') return;
+    for (const w of [...waiters]) w(e.data);
+  };
+
+  /** Шлёт команды и ждёт строку, на которой `done` вернёт true. */
+  const until = (done: (line: string) => boolean) =>
+    new Promise<string>((resolve) => {
+      const w = (line: string) => {
+        if (!done(line)) return;
+        waiters.splice(waiters.indexOf(w), 1);
+        resolve(line);
+      };
+      waiters.push(w);
+    });
+
+  const ready = (async () => {
+    const uciok = until((l) => l === 'uciok');
+    worker.postMessage('uci');
+    await uciok;
+    const readyok = until((l) => l === 'readyok');
+    worker.postMessage('isready');
+    await readyok;
+  })();
+
+  let tail: Promise<unknown> = ready;
+  let cancelled = false;
+  let thinking = false;
+
+  /** Один расчёт: строка bestmove и последняя оценка из info; null, если расчёт отменён. */
+  function search(fen: string, skill: number, movetime: number) {
+    const run = async () => {
+      cancelled = false;
+      thinking = true;
+      let score: number | null = null;
+      const done = until((l) => {
+        score = parseScore(l) ?? score;
+        return l.startsWith('bestmove');
+      });
+      worker.postMessage(`setoption name Skill Level value ${skill}`);
+      worker.postMessage(`position fen ${fen}`);
+      worker.postMessage(`go movetime ${movetime}`);
+      const line = await done;
+      thinking = false;
+      return cancelled ? null : { line, score };
+    };
+    const result = tail.then(run);
+    tail = result.catch(() => null);
+    return result;
+  }
+
+  return {
+    /** Лучший ход для позиции; null, если запрос отменён или ходов нет. */
+    async bestMove(fen: string, level: Level): Promise<EngineMove | null> {
+      const r = await search(fen, level.skill, level.movetime);
+      return r && parseBestMove(r.line);
+    },
+
+    /** Оценка позиции в сотых пешки для стороны, чей ход (мат ±100000); null, если расчёт отменён. */
+    async evaluate(fen: string): Promise<number | null> {
+      const r = await search(fen, 20, EVAL_MOVETIME);
+      return r?.score ?? null;
+    },
+
+    /** Прерывает текущий расчёт: его bestMove вернёт null. */
+    cancel() {
+      if (!thinking) return;
+      cancelled = true;
+      worker.postMessage('stop');
+    },
+
+    dispose() {
+      worker.terminate();
+    },
+  };
+}
+
+export type Engine = ReturnType<typeof createEngine>;
+
+/** Реальный Stockfish (lite, один поток) из `public/stockfish/`: рядом с .js лежит .wasm. */
+export function createStockfish(): Engine {
+  return createEngine(new Worker(`${import.meta.env.BASE_URL}stockfish/stockfish-19-lite-single.js`));
+}

@@ -11,7 +11,7 @@ import {
   type ViewId,
 } from './views';
 
-const FLY_SECONDS = 0.45;
+const FLY_SECONDS = 0.25;
 const ZOOM_SPEED = 0.0015; // на пиксель колеса; обычный щелчок (~100 px) даёт около 16%
 const ZOOM_SMOOTH = 12; // 1/с: чем больше, тем быстрее камера догоняет цель зума
 const DOUBLE_TAP_MS = 300;

@@ -40,7 +40,7 @@ export type Outcome =
   | { over: false }
   | {
       over: true;
-      reason: 'checkmate' | 'stalemate' | 'repetition' | 'insufficient' | 'fifty' | 'draw';
+      reason: 'checkmate' | 'stalemate' | 'repetition' | 'insufficient' | 'fifty' | 'draw' | 'resign' | 'agreement';
       winner?: Color;
     };
 
@@ -91,6 +91,10 @@ export function createGame(fen?: string) {
 
     /** Результат партии. */
     outcome(): Outcome {
+      // Сдача и ничья по соглашению лежат в заголовке Result: он сохраняется вместе с PGN.
+      const result = chess.getHeaders().Result;
+      if (result === '1-0' || result === '0-1') return { over: true, reason: 'resign', winner: result === '1-0' ? 'w' : 'b' };
+      if (result === '1/2-1/2') return { over: true, reason: 'agreement' };
       if (!chess.isGameOver()) return { over: false };
       if (chess.isCheckmate()) return { over: true, reason: 'checkmate', winner: chess.turn() === 'w' ? 'b' : 'w' };
       if (chess.isStalemate()) return { over: true, reason: 'stalemate' };
@@ -98,6 +102,28 @@ export function createGame(fen?: string) {
       if (chess.isInsufficientMaterial()) return { over: true, reason: 'insufficient' };
       if (chess.isDrawByFiftyMoves()) return { over: true, reason: 'fifty' };
       return { over: true, reason: 'draw' };
+    },
+
+    /** Игрок `loser` сдаётся в любой момент; false, если партия уже окончена. */
+    resign(loser: Color): boolean {
+      if (this.outcome().over) return false;
+      chess.setHeader('Result', loser === 'w' ? '0-1' : '1-0');
+      return true;
+    },
+
+    /** Ничья по соглашению игроков; false, если партия уже окончена. */
+    agreeDraw(): boolean {
+      if (this.outcome().over) return false;
+      chess.setHeader('Result', '1/2-1/2');
+      return true;
+    },
+
+    /** Снимает сдачу или ничью по соглашению, ходы остаются; false, если снимать нечего. */
+    reopen(): boolean {
+      const result = chess.getHeaders().Result;
+      if (!result || result === '*') return false;
+      chess.removeHeader('Result');
+      return true;
     },
 
     /** Взятые фигуры по цвету взявшего (типы chess.js: p, n, b, r, q). */

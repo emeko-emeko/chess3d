@@ -8,7 +8,7 @@ import { askPromotion } from '../ui/promotion';
 
 const TAP_SLOP_PX = 8; // как в camera.ts: сдвиг больше этого — не клик и не простое нажатие
 const MARKER_RADIUS = 0.4; // накрывает точку хода и большую часть кольца взятия
-const DRAG_LIFT = 0.35; // высота фигуры над доской при перетаскивании
+const DRAG_LIFT =0.35; // высота фигуры над доской при перетаскивании
 const DRAG_LIMIT = 3.9; // фигуру не утащить за край доски
 
 interface Deps {
@@ -20,13 +20,17 @@ interface Deps {
   game: Game;
   /** После каждого изменения партии (ход, undo, новая партия): для автосохранения. */
   onChange?: () => void;
+  /** Ходит ли сейчас человек; false — ввод закрыт (очередь компьютера). По умолчанию всегда true. */
+  isHuman?: () => boolean;
+  /** Ход (с анимацией) завершён и ввод снова свободен: отсюда можно запускать ход компьютера. */
+  onSettled?: () => void;
 }
 
 /**
  * Ввод: клик-клик и перетаскивание (мышь). Клетка берётся по лучу в плоскость доски, а не по мешу фигуры.
  * Перетаскивание пальцем не делаем: один палец вращает камеру, это этап 7 (мобильный ввод).
  */
-export function createController({ dom, camera, pieces, animator, highlights, game, onChange }: Deps) {
+export function createController({ dom, camera, pieces, animator, highlights, game, onChange, isHuman, onSettled }: Deps) {
   const ray = new THREE.Raycaster();
   const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -BOARD_TOP);
   const hit = new THREE.Vector3();
@@ -86,12 +90,13 @@ export function createController({ dom, camera, pieces, animator, highlights, ga
     } finally {
       busy = false;
     }
+    onSettled?.();
   }
 
   /** Делает ход (с диалогом при превращении). false — хода не было, выбор сохраняется. */
-  async function commit(from: string, to: string, needsPromotion: boolean): Promise<boolean> {
-    let promotion: PromotionType | undefined;
-    if (needsPromotion) {
+  async function commit(from: string, to: string, needsPromotion: boolean, preset?: PromotionType): Promise<boolean> {
+    let promotion = preset;
+    if (needsPromotion && !promotion) {
       promotion = (await askPromotion(game.turn())) ?? undefined;
       if (!promotion) return false; // диалог отменён
     }
@@ -104,7 +109,7 @@ export function createController({ dom, camera, pieces, animator, highlights, ga
   }
 
   /** Ввод закрыт: идёт анимация или диалог, либо партия окончена. */
-  const locked = () => busy || game.outcome().over;
+  const locked = () => busy || game.outcome().over || !(isHuman?.() ?? true);
 
   function click(square: string | null) {
     if (locked()) return;
@@ -204,8 +209,23 @@ export function createController({ dom, camera, pieces, animator, highlights, ga
     return true;
   }
 
+  /** Ход компьютера с анимацией. false — ход не сделан (ввод занят, партия окончена или ход нелегален). */
+  async function play(from: string, to: string, promotion?: PromotionType): Promise<boolean> {
+    if (busy || drag || game.outcome().over) return false;
+    let done = false;
+    await guard(async () => {
+      done = await commit(from, to, !!promotion, promotion);
+    });
+    return done;
+  }
+
   return {
+    play,
     sync,
+    /** Снимает выбор клетки и подсветку ходов (после сдачи или ничьей). */
+    deselect: () => select(null),
+    /** Снимает сдачу или ничью, ходы остаются; false, если снимать нечего или ввод занят. */
+    reopen: () => change(() => game.reopen()),
     undo: () => change(() => !!game.undo()),
     reset: () => change(() => (game.reset(), true)),
   };

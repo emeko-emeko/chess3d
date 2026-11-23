@@ -142,7 +142,7 @@ export async function animateMove(root: THREE.Group, animator: Animator, m: Move
   const captured = m.captured && pieceAt(root, m.captured.square);
 
   const dist = Math.hypot(main.end.x - main.start.x, main.end.z - main.start.z);
-  const seconds = Math.min(0.45, Math.max(0.2, 0.15 + 0.06 * dist));
+  const seconds = Math.min(0.25, Math.max(0.1, 0.08 + 0.035 * dist));
   await animator.run(seconds, (k) => {
     for (const l of legs) {
       l.piece.position.set(
