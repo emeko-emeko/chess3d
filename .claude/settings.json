@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -s -m 5 -H \"Title: chess-3d\" -d \"Claude finished a turn and waits for you\" https://ntfy.sh/chess-emeko-3d"
+          }
+        ]
+      }
+    ]
+  }
+}

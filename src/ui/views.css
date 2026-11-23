@@ -1,0 +1,38 @@
+.view-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  max-width: calc(100vw - 32px);
+}
+
+.view-bar button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
+  font: 600 15px/1 system-ui, sans-serif;
+  color: #f3ead7;
+  background: rgba(27, 29, 34, 0.88);
+  border: 1px solid #8a7a5c;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.view-bar button:hover { background: #2c3038; }
+.view-bar button:focus-visible { outline: 2px solid #ffd479; outline-offset: 2px; }
+
+.view-bar kbd {
+  display: inline-block;
+  min-width: 1.4em;
+  margin-right: 4px;
+  padding: 2px 4px;
+  font: inherit;
+  text-align: center;
+  color: #1b1d22;
+  background: #e8d9b5;
+  border-radius: 4px;
+}

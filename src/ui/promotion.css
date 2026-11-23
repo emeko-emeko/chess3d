@@ -1,0 +1,41 @@
+.promo-overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 11, 14, 0.55);
+}
+
+.promo-box {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  max-width: calc(100vw - 32px);
+  padding: 16px;
+  background: rgba(27, 29, 34, 0.96);
+  border: 1px solid #8a7a5c;
+  border-radius: 12px;
+}
+
+.promo-box button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 72px;
+  min-height: 72px;
+  padding: 8px 10px;
+  font: 600 14px/1 system-ui, sans-serif;
+  color: #f3ead7;
+  background: #2c3038;
+  border: 1px solid #8a7a5c;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.promo-box button:hover { background: #3a3f49; }
+.promo-box button:focus-visible { outline: 2px solid #ffd479; outline-offset: 2px; }
+
+.promo-box .glyph { font-size: 36px; line-height: 1; }

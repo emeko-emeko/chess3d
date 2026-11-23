@@ -1,0 +1,186 @@
+import * as THREE from 'three';
+import type { Game, PromotionType, Target } from '../game/game';
+import type { Animator } from '../scene/animator';
+import type { Highlights } from '../scene/highlights';
+import { animateMove } from '../scene/pieces';
+import { BOARD_TOP, positionToSquare, squareToPosition } from '../scene/squares';
+import { askPromotion } from '../ui/promotion';
+
+const TAP_SLOP_PX = 8; // как в camera.ts: сдвиг больше этого — не клик и не простое нажатие
+const MARKER_RADIUS = 0.4; // накрывает точку хода и большую часть кольца взятия
+const DRAG_LIFT = 0.35; // высота фигуры над доской при перетаскивании
+const DRAG_LIMIT = 3.9; // фигуру не утащить за край доски
+
+interface Deps {
+  dom: HTMLElement;
+  camera: THREE.Camera;
+  pieces: THREE.Group;
+  animator: Animator;
+  highlights: Highlights;
+  game: Game;
+}
+
+/**
+ * Ввод: клик-клик и перетаскивание (мышь). Клетка берётся по лучу в плоскость доски, а не по мешу фигуры.
+ * Перетаскивание пальцем не делаем: один палец вращает камеру, это этап 7 (мобильный ввод).
+ */
+export function createController({ dom, camera, pieces, animator, highlights, game }: Deps) {
+  const ray = new THREE.Raycaster();
+  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -BOARD_TOP);
+  const hit = new THREE.Vector3();
+  const ndc = new THREE.Vector2();
+
+  let selected: string | null = null;
+  let targets: Target[] = [];
+
+  /** Луч из камеры через точку курсора. */
+  function aim(e: PointerEvent) {
+    const r = dom.getBoundingClientRect();
+    ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+  }
+
+  /** Клетка на плоскости доски под курсором (точка попадания остаётся в `hit`). */
+  function ground(e: PointerEvent): string | null {
+    aim(e);
+    return ray.ray.intersectPlane(plane, hit) ? positionToSquare(hit.x, hit.z) : null;
+  }
+
+  /**
+   * Клетка под курсором. Точка/кольцо хода нарисованы поверх фигур, поэтому попадание в них главнее;
+   * иначе, если луч попал в тело фигуры, это её клетка (иначе клик по голове выбирал бы клетку за ней).
+   */
+  function squareAt(e: PointerEvent): string | null {
+    const g = ground(e);
+    const marker = targets.find((t) => {
+      if (t.to !== g) return false;
+      const c = squareToPosition(t.to);
+      return Math.hypot(hit.x - c.x, hit.z - c.z) < MARKER_RADIUS;
+    });
+    if (marker) return marker.to;
+
+    const body = ray.intersectObjects(pieces.children, true)[0]?.object;
+    let piece: THREE.Object3D | null = body ?? null;
+    while (piece && piece.parent !== pieces) piece = piece.parent;
+    return piece ? piece.name : g;
+  }
+
+  function refresh() {
+    highlights.set({ selected, targets, last: game.lastMove(), check: game.checkSquare() });
+  }
+
+  function select(square: string | null) {
+    selected = square;
+    targets = square ? game.legalMoves(square) : [];
+    refresh();
+  }
+
+  let busy = false; // анимация хода или диалог превращения: ввод игнорируется
+
+  async function guard(task: () => Promise<unknown>) {
+    busy = true;
+    try {
+      await task();
+    } finally {
+      busy = false;
+    }
+  }
+
+  /** Делает ход (с диалогом при превращении). false — хода не было, выбор сохраняется. */
+  async function commit(from: string, to: string, needsPromotion: boolean): Promise<boolean> {
+    let promotion: PromotionType | undefined;
+    if (needsPromotion) {
+      promotion = (await askPromotion(game.turn())) ?? undefined;
+      if (!promotion) return false; // диалог отменён
+    }
+    const result = game.move(from, to, promotion);
+    if (!result) return false;
+    select(null); // подсветка последнего хода и шаха сразу, не ждём конца анимации
+    await animateMove(pieces, animator, result);
+    return true;
+  }
+
+  function click(square: string | null) {
+    if (busy) return;
+    if (!square) return select(null);
+    const target = selected && targets.find((t) => t.to === square);
+    if (selected && target) {
+      const from = selected;
+      void guard(() => commit(from, square, target.promotion));
+      return;
+    }
+    const piece = game.pieceAt(square);
+    select(piece && piece.color === game.turn() && square !== selected ? square : null);
+  }
+
+  // Перетаскивание: нажатие на свою фигуру + сдвиг больше порога.
+  let press: { x: number; y: number; dragSquare: string | null } | null = null;
+  let drag: { square: string; piece: THREE.Object3D } | null = null;
+
+  function moveDragged(e: PointerEvent) {
+    if (!drag) return;
+    aim(e);
+    if (!ray.ray.intersectPlane(plane, hit)) return;
+    const c = (v: number) => THREE.MathUtils.clamp(v, -DRAG_LIMIT, DRAG_LIMIT);
+    drag.piece.position.set(c(hit.x), BOARD_TOP + DRAG_LIFT, c(hit.z));
+  }
+
+  /** Бросок: на легальную клетку — ход, иначе фигура возвращается на место (выбор остаётся). */
+  function drop(e: PointerEvent | null) {
+    if (!drag) return;
+    const { square: from, piece } = drag;
+    drag = null;
+    const to = e ? ground(e) : null;
+    const target = to ? targets.find((t) => t.to === to) : undefined;
+    void guard(async () => {
+      if (to && target) {
+        const c = squareToPosition(to);
+        piece.position.set(c.x, BOARD_TOP + DRAG_LIFT, c.z); // над клеткой, пока открыт диалог превращения
+        if (await commit(from, to, target.promotion)) return;
+      }
+      await animateMove(pieces, animator, { from, to: from }); // скользит из текущей точки на свою клетку
+    });
+  }
+
+  dom.addEventListener('pointerdown', (e) => {
+    // не основной указатель (второй палец) — это щипок камеры, не клик
+    if (e.button !== 0 || !e.isPrimary) {
+      press = null;
+      return;
+    }
+    const square = !busy && e.pointerType === 'mouse' ? squareAt(e) : null;
+    const own = square && game.pieceAt(square)?.color === game.turn();
+    press = { x: e.clientX, y: e.clientY, dragSquare: own ? square : null };
+  });
+
+  dom.addEventListener('pointermove', (e) => {
+    if (!press) return;
+    if (!drag) {
+      if (!press.dragSquare || Math.hypot(e.clientX - press.x, e.clientY - press.y) <= TAP_SLOP_PX) return;
+      const piece = pieces.children.find((c) => c.name === press!.dragSquare);
+      if (!piece) return;
+      select(press.dragSquare);
+      drag = { square: press.dragSquare, piece };
+      try {
+        dom.setPointerCapture(e.pointerId);
+      } catch {
+        /* указатель уже снят: pointerup всё равно придёт или сработает pointercancel */
+      }
+    }
+    moveDragged(e);
+  });
+
+  dom.addEventListener('pointercancel', () => {
+    press = null;
+    drop(null);
+  });
+
+  dom.addEventListener('pointerup', (e) => {
+    const p = press;
+    press = null;
+    if (!p || e.button !== 0) return;
+    if (drag) return drop(e);
+    if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > TAP_SLOP_PX) return;
+    click(squareAt(e));
+  });
+}
