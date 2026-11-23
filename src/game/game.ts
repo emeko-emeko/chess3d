@@ -36,14 +36,26 @@ function toResult(m: Move): MoveResult {
   return result;
 }
 
+export type Outcome =
+  | { over: false }
+  | {
+      over: true;
+      reason: 'checkmate' | 'stalemate' | 'repetition' | 'insufficient' | 'fifty' | 'draw';
+      winner?: Color;
+    };
+
 export function createGame(fen?: string) {
   const chess = new Chess(fen);
-  let last: { from: string; to: string } | null = null;
 
   return {
     turn: (): Color => chess.turn(),
     fen: () => chess.fen(),
-    lastMove: () => last,
+    lastMove: () => {
+      const m = chess.history({ verbose: true }).at(-1);
+      return m ? { from: m.from, to: m.to } : null;
+    },
+    /** Ходы в SAN по порядку, с первого хода партии. */
+    history: () => chess.history(),
     pieceAt: (square: string) => chess.get(square as never) ?? null,
 
     /** Легальные цели фигуры на клетке; превращение даёт одну цель, а не четыре. */
@@ -59,10 +71,55 @@ export function createGame(fen?: string) {
     move(from: string, to: string, promotion?: PromotionType): MoveResult | null {
       try {
         const m = chess.move({ from, to, promotion });
-        last = { from: m.from, to: m.to };
         return toResult(m);
       } catch {
         return null;
+      }
+    },
+
+    /** Откат одного полухода; null, если ходов нет. */
+    undo(): MoveResult | null {
+      const m = chess.undo();
+      return m ? toResult(m) : null;
+    },
+
+    /** Новая партия (по умолчанию с начальной позиции). */
+    reset(fen?: string) {
+      if (fen) chess.load(fen);
+      else chess.reset();
+    },
+
+    /** Результат партии. */
+    outcome(): Outcome {
+      if (!chess.isGameOver()) return { over: false };
+      if (chess.isCheckmate()) return { over: true, reason: 'checkmate', winner: chess.turn() === 'w' ? 'b' : 'w' };
+      if (chess.isStalemate()) return { over: true, reason: 'stalemate' };
+      if (chess.isThreefoldRepetition()) return { over: true, reason: 'repetition' };
+      if (chess.isInsufficientMaterial()) return { over: true, reason: 'insufficient' };
+      if (chess.isDrawByFiftyMoves()) return { over: true, reason: 'fifty' };
+      return { over: true, reason: 'draw' };
+    },
+
+    /** Взятые фигуры по цвету взявшего (типы chess.js: p, n, b, r, q). */
+    captured(): Record<Color, string[]> {
+      const out: Record<Color, string[]> = { w: [], b: [] };
+      for (const m of chess.history({ verbose: true })) if (m.captured) out[m.color].push(m.captured);
+      return out;
+    },
+
+    /** Партия для сохранения; восстанавливается через `load`. */
+    save: () => chess.pgn(),
+
+    /** Загружает партию из `save`; false (и позиция не меняется), если запись битая. */
+    load(pgn: string): boolean {
+      const prev = chess.pgn();
+      try {
+        chess.loadPgn(pgn);
+        return true;
+      } catch {
+        if (prev) chess.loadPgn(prev);
+        else chess.reset();
+        return false;
       }
     },
 

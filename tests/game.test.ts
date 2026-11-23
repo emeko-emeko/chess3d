@@ -69,3 +69,66 @@ describe('game', () => {
     expect(g.checkSquare()).toBe('e1');
   });
 });
+
+describe('состояние партии', () => {
+  const play = (g: ReturnType<typeof createGame>, moves: string[][]) =>
+    moves.forEach(([f, t]) => g.move(f, t));
+
+  it('history, undo на один полуход, lastMove после undo', () => {
+    const g = createGame();
+    play(g, [['e2', 'e4'], ['e7', 'e5']]);
+    expect(g.history()).toEqual(['e4', 'e5']);
+    expect(g.undo()?.san).toBe('e5');
+    expect(g.history()).toEqual(['e4']);
+    expect(g.turn()).toBe('b');
+    expect(g.lastMove()).toEqual({ from: 'e2', to: 'e4' });
+    g.undo();
+    expect(g.lastMove()).toBeNull();
+    expect(g.undo()).toBeNull();
+  });
+
+  it('reset возвращает начальную позицию', () => {
+    const g = createGame();
+    const start = g.fen();
+    play(g, [['e2', 'e4']]);
+    g.reset();
+    expect(g.fen()).toBe(start);
+    expect(g.history()).toEqual([]);
+  });
+
+  it('мат: детский мат, победили белые', () => {
+    const g = createGame();
+    play(g, [['e2', 'e4'], ['e7', 'e5'], ['d1', 'h5'], ['b8', 'c6'], ['f1', 'c4'], ['g8', 'f6'], ['h5', 'f7']]);
+    expect(g.outcome()).toEqual({ over: true, reason: 'checkmate', winner: 'w' });
+  });
+
+  it('пат и недостаток материала', () => {
+    expect(createGame('7k/5Q2/6K1/8/8/8/8/8 b - - 0 1').outcome()).toEqual({ over: true, reason: 'stalemate' });
+    expect(createGame('8/8/4k3/8/8/4K3/8/8 w - - 0 1').outcome()).toMatchObject({ reason: 'insufficient' });
+    expect(createGame().outcome()).toEqual({ over: false });
+  });
+
+  it('повтор позиции трижды', () => {
+    const g = createGame();
+    for (let i = 0; i < 2; i++) play(g, [['g1', 'f3'], ['g8', 'f6'], ['f3', 'g1'], ['f6', 'g8']]);
+    expect(g.outcome()).toMatchObject({ over: true, reason: 'repetition' });
+  });
+
+  it('captured по цвету взявшего', () => {
+    const g = createGame();
+    play(g, [['e2', 'e4'], ['d7', 'd5'], ['e4', 'd5'], ['d8', 'd5']]);
+    expect(g.captured()).toEqual({ w: ['p'], b: ['p'] });
+  });
+
+  it('save/load: партия восстанавливается, битая запись не ломает позицию', () => {
+    const g = createGame();
+    play(g, [['e2', 'e4'], ['e7', 'e5']]);
+    const saved = g.save();
+    const h = createGame();
+    expect(h.load(saved)).toBe(true);
+    expect(h.fen()).toBe(g.fen());
+    expect(h.history()).toEqual(['e4', 'e5']);
+    expect(h.load('1. zz9 мусор')).toBe(false);
+    expect(h.fen()).toBe(g.fen());
+  });
+});

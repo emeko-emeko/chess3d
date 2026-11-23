@@ -107,6 +107,12 @@ export function createPieces(fen: string): THREE.Group {
   return root;
 }
 
+/** Заново расставляет фигуры по FEN (после undo, новой партии, загрузки). */
+export function resetPieces(root: THREE.Group, fen: string): void {
+  for (const c of [...root.children]) removePiece(root, c.name);
+  for (const { square, type, color } of parseFen(fen)) root.add(createPiece(type, color, square));
+}
+
 const pieceAt = (root: THREE.Group, square: string) => root.children.find((c) => c.name === square);
 
 const LIFT = 0.15; // фигура слегка приподнимается при скольжении

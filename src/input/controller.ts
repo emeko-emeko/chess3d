@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Game, PromotionType, Target } from '../game/game';
 import type { Animator } from '../scene/animator';
 import type { Highlights } from '../scene/highlights';
-import { animateMove } from '../scene/pieces';
+import { animateMove, resetPieces } from '../scene/pieces';
 import { BOARD_TOP, positionToSquare, squareToPosition } from '../scene/squares';
 import { askPromotion } from '../ui/promotion';
 
@@ -18,13 +18,15 @@ interface Deps {
   animator: Animator;
   highlights: Highlights;
   game: Game;
+  /** После каждого изменения партии (ход, undo, новая партия): для автосохранения. */
+  onChange?: () => void;
 }
 
 /**
  * Ввод: клик-клик и перетаскивание (мышь). Клетка берётся по лучу в плоскость доски, а не по мешу фигуры.
  * Перетаскивание пальцем не делаем: один палец вращает камеру, это этап 7 (мобильный ввод).
  */
-export function createController({ dom, camera, pieces, animator, highlights, game }: Deps) {
+export function createController({ dom, camera, pieces, animator, highlights, game, onChange }: Deps) {
   const ray = new THREE.Raycaster();
   const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -BOARD_TOP);
   const hit = new THREE.Vector3();
@@ -95,13 +97,17 @@ export function createController({ dom, camera, pieces, animator, highlights, ga
     }
     const result = game.move(from, to, promotion);
     if (!result) return false;
+    onChange?.();
     select(null); // подсветка последнего хода и шаха сразу, не ждём конца анимации
     await animateMove(pieces, animator, result);
     return true;
   }
 
+  /** Ввод закрыт: идёт анимация или диалог, либо партия окончена. */
+  const locked = () => busy || game.outcome().over;
+
   function click(square: string | null) {
-    if (busy) return;
+    if (locked()) return;
     if (!square) return select(null);
     const target = selected && targets.find((t) => t.to === square);
     if (selected && target) {
@@ -148,7 +154,7 @@ export function createController({ dom, camera, pieces, animator, highlights, ga
       press = null;
       return;
     }
-    const square = !busy && e.pointerType === 'mouse' ? squareAt(e) : null;
+    const square = !locked() && e.pointerType === 'mouse' ? squareAt(e) : null;
     const own = square && game.pieceAt(square)?.color === game.turn();
     press = { x: e.clientX, y: e.clientY, dragSquare: own ? square : null };
   });
@@ -183,4 +189,24 @@ export function createController({ dom, camera, pieces, animator, highlights, ga
     if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > TAP_SLOP_PX) return;
     click(squareAt(e));
   });
+
+  /** Перерисовывает фигуры и подсветку по состоянию партии. */
+  function sync() {
+    resetPieces(pieces, game.fen());
+    select(null);
+  }
+
+  /** Изменение партии извне; игнорируется во время анимации, диалога и перетаскивания. */
+  function change(action: () => boolean): boolean {
+    if (busy || drag || !action()) return false;
+    sync();
+    onChange?.();
+    return true;
+  }
+
+  return {
+    sync,
+    undo: () => change(() => !!game.undo()),
+    reset: () => change(() => (game.reset(), true)),
+  };
 }

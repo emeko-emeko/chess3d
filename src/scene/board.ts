@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createLabels } from './labels';
 import { SQUARE_SIZE, squareToPosition } from './squares';
 
 const LIGHT = 0xe8d9b5;
@@ -28,6 +29,6 @@ export function createBoard(): THREE.Group {
   );
   frame.position.y = -0.11; // под клетками, видна только рамка по краю
   frame.receiveShadow = true;
-  board.add(frame);
+  board.add(frame, createLabels());
   return board;
 }
