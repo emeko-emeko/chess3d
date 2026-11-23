@@ -1,6 +1,12 @@
 import { DEFAULT_LEVEL, LEVELS } from '../ai/levels';
 import type { Color } from './game';
 
+export const THEMES = ['dark', 'light'] as const;
+export type Theme = (typeof THEMES)[number];
+/** Набор материалов доски и фигур; параметры лежат в `scene/styles.ts`. */
+export const STYLE_IDS = ['classic', 'wood', 'marble'] as const;
+export type StyleId = (typeof STYLE_IDS)[number];
+
 export interface Settings {
   mode: 'pvp' | 'cpu';
   /** Выбор игрока; `random` разрешается в `human` при смене выбора и при новой партии. */
@@ -9,9 +15,14 @@ export interface Settings {
   human: Color;
   /** Индекс в LEVELS. */
   level: number;
+  sound: boolean;
+  theme: Theme;
+  style: StyleId;
 }
 
-export const DEFAULT_SETTINGS: Settings = { mode: 'pvp', side: 'w', human: 'w', level: DEFAULT_LEVEL };
+export const DEFAULT_SETTINGS: Settings = {
+  mode: 'pvp', side: 'w', human: 'w', level: DEFAULT_LEVEL, sound: true, theme: 'dark', style: 'classic',
+};
 
 const KEY = 'chess3d.settings';
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
@@ -40,6 +51,9 @@ export function loadSettings(store: Store | null = defaultStore()): Settings {
       side,
       human: isColor(raw?.human) ? raw.human : resolveHuman(side),
       level: Number.isInteger(level) && level! >= 0 && level! < LEVELS.length ? level! : DEFAULT_LEVEL,
+      sound: raw?.sound !== false, // по умолчанию звук включён
+      theme: THEMES.find((t) => t === raw?.theme) ?? DEFAULT_SETTINGS.theme,
+      style: STYLE_IDS.find((s) => s === raw?.style) ?? DEFAULT_SETTINGS.style,
     };
   } catch {
     return { ...DEFAULT_SETTINGS };

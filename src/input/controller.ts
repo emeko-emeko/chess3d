@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Game, PromotionType, Target } from '../game/game';
+import type { Game, MoveResult, PromotionType, Target } from '../game/game';
 import type { Animator } from '../scene/animator';
 import type { Highlights } from '../scene/highlights';
 import { animateMove, resetPieces } from '../scene/pieces';
@@ -24,13 +24,15 @@ interface Deps {
   isHuman?: () => boolean;
   /** Ход (с анимацией) завершён и ввод снова свободен: отсюда можно запускать ход компьютера. */
   onSettled?: () => void;
+  /** Ход сделан (до анимации): для звука. */
+  onMove?: (move: MoveResult) => void;
 }
 
 /**
  * Ввод: клик-клик и перетаскивание (мышь). Клетка берётся по лучу в плоскость доски, а не по мешу фигуры.
- * Перетаскивание пальцем не делаем: один палец вращает камеру, это этап 7 (мобильный ввод).
+ * На touch ход делается двумя тапами (фигура, клетка); перетаскивание пальцем не делаем: палец вращает камеру (CHE-7).
  */
-export function createController({ dom, camera, pieces, animator, highlights, game, onChange, isHuman, onSettled }: Deps) {
+export function createController({ dom, camera, pieces, animator, highlights, game, onChange, isHuman, onSettled, onMove }: Deps) {
   const ray = new THREE.Raycaster();
   const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -BOARD_TOP);
   const hit = new THREE.Vector3();
@@ -103,6 +105,7 @@ export function createController({ dom, camera, pieces, animator, highlights, ga
     const result = game.move(from, to, promotion);
     if (!result) return false;
     onChange?.();
+    onMove?.(result);
     select(null); // подсветка последнего хода и шаха сразу, не ждём конца анимации
     await animateMove(pieces, animator, result);
     return true;

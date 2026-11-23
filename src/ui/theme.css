@@ -1,0 +1,26 @@
+:root {
+  --ui-bg: rgba(27, 29, 34, 0.88);
+  --ui-bg-strong: rgba(27, 29, 34, 0.96);
+  --ui-text: #f3ead7;
+  --ui-border: #8a7a5c;
+  --ui-btn: #2c3038;
+  --ui-btn-hover: #3a3f49;
+  --ui-accent: #ffd479;
+  --ui-on-accent: #1b1d22;
+  --ui-kbd: #e8d9b5;
+  --ui-font: 'Inter', system-ui, sans-serif;
+  color-scheme: dark;
+}
+
+:root[data-theme='light'] {
+  --ui-bg: rgba(250, 246, 236, 0.92);
+  --ui-bg-strong: rgba(250, 246, 236, 0.98);
+  --ui-text: #2a2620;
+  --ui-border: #8a7a5c;
+  --ui-btn: #efe6d0;
+  --ui-btn-hover: #e2d6b8;
+  --ui-accent: #8a4b00;
+  --ui-on-accent: #ffffff;
+  --ui-kbd: #d9c9a0;
+  color-scheme: light;
+}

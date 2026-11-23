@@ -1,8 +1,10 @@
 .view-bar {
   position: fixed;
+  z-index: 2;
   left: 50%;
   bottom: 16px;
   transform: translateX(-50%);
+  width: max-content; /* иначе при left: 50% ряд ограничен половиной экрана и переносится */
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
@@ -14,16 +16,16 @@
   min-height: 44px;
   min-width: 44px;
   padding: 0 14px;
-  font: 600 15px/1 system-ui, sans-serif;
-  color: #f3ead7;
-  background: rgba(27, 29, 34, 0.88);
-  border: 1px solid #8a7a5c;
+  font: 600 15px/1 var(--ui-font);
+  color: var(--ui-text);
+  background: var(--ui-bg);
+  border: 1px solid var(--ui-border);
   border-radius: 8px;
   cursor: pointer;
 }
 
-.view-bar button:hover { background: #2c3038; }
-.view-bar button:focus-visible { outline: 2px solid #ffd479; outline-offset: 2px; }
+.view-bar button:hover { background: var(--ui-btn); }
+.view-bar button:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
 
 .view-bar kbd {
   display: inline-block;
@@ -32,7 +34,14 @@
   padding: 2px 4px;
   font: inherit;
   text-align: center;
-  color: #1b1d22;
-  background: #e8d9b5;
+  color: var(--ui-on-accent);
+  background: var(--ui-kbd);
   border-radius: 4px;
+}
+
+/* touch и узкий экран: клавиш нет, подсказки 1–5 убираем; пять кнопок в один ряд (после основных правил: порядок важен) */
+@media (pointer: coarse), (max-width: 640px) {
+  .view-bar { flex-wrap: nowrap; gap: 6px; bottom: 8px; }
+  .view-bar button { padding: 0 8px; font-size: 13px; white-space: nowrap; }
+  .view-bar kbd { display: none; }
 }

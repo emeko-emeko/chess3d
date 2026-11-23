@@ -1,4 +1,7 @@
 import { acceptsDraw } from './ai/draw';
+import { createSounds, endSound, soundKind, type SoundKind } from './audio/sounds';
+import { applyStyle } from './scene/styles';
+import { applyTheme, BACKGROUND } from './ui/theme';
 import { createStockfish, type Engine } from './ai/engine';
 import { LEVELS } from './ai/levels';
 import { createGame, type Color } from './game/game';
@@ -6,14 +9,53 @@ import { loadSettings, resolveHuman, saveSettings, type Settings } from './game/
 import { persist, restore } from './game/storage';
 import { createController } from './input/controller';
 import { createScene } from './scene/scene';
-import { createPanel } from './ui/panel';
+import { pickMate } from './scene/finale';
+import { createFinaleOverlay, type FinaleKind } from './ui/finale';
+import { createPanel, resultText } from './ui/panel';
 import { createSetup } from './ui/setup';
 import { createViewBar } from './ui/views';
 
-const { rig, camera, renderer, pieces, highlights, animator } = createScene(document.body);
+const { rig, camera, renderer, pieces, highlights, animator, tray, finale, wake, setBackground } = createScene(document.body);
 createViewBar((id) => rig.setView(id));
 const game = createGame();
 const settings = loadSettings();
+const sounds = createSounds();
+
+/** Тема, фон сцены и материалы по текущим настройкам. */
+function applyLook() {
+  applyTheme(settings.theme);
+  setBackground(BACKGROUND[settings.theme]);
+  applyStyle(settings.style);
+  wake();
+}
+applyLook();
+const playSound = (kind: SoundKind) => settings.sound && sounds.play(kind);
+const overlay = createFinaleOverlay();
+let finaleToken = 0; // растёт при отмене и новой партии: отложенные эффекты прошлого финала не сработают
+
+/**
+ * Финал партии: король проигравшего падает или рассыпается (мат) либо ложится (сдача), затем звук, надпись и
+ * конфетти победителя. `delayMs` — пауза, чтобы последний ход успел дойти до клетки.
+ */
+function announceEnd(delayMs: number) {
+  const token = ++finaleToken;
+  setTimeout(() => {
+    const o = game.outcome();
+    if (token !== finaleToken || !o.over) return;
+    const human = vsCpu() ? settings.human : null;
+    const kind = endSound(o, human) as FinaleKind; // конец партии: win, lose или draw
+    const winner = o.winner;
+    const kingScene = !!winner && (o.reason === 'checkmate' || o.reason === 'resign');
+    if (kingScene) finale.mate(winner === 'w' ? 'b' : 'w', o.reason === 'resign' ? 'fall' : pickMate());
+    setTimeout(() => {
+      if (token !== finaleToken) return;
+      playSound(kind);
+      const title = kind === 'draw' ? 'Ничья' : human ? (kind === 'win' ? 'Победа' : 'Поражение') : `Победа ${winner === 'w' ? 'белых' : 'чёрных'}`;
+      overlay.show(kind, title, resultText(o));
+      if (kind === 'win' && winner) finale.confetti(winner);
+    }, kingScene ? 900 : 0);
+  }, delayMs);
+}
 
 const vsCpu = () => settings.mode === 'cpu';
 const humanTurn = () => !vsCpu() || game.turn() === settings.human;
@@ -56,6 +98,8 @@ function applySettings(patch: Partial<Settings>) {
   if (patch.side) settings.human = resolveHuman(patch.side); // «случайно» бросает жребий сразу
   saveSettings(settings);
   setup.set(settings);
+  applyLook();
+  if (!('mode' in patch || 'side' in patch || 'level' in patch)) return; // звук и оформление партию не трогают
   stopThinking();
   if (patch.mode || patch.side) faceHuman();
   showState(); // подписи кнопок «Сдаться» зависят от режима и цвета
@@ -66,8 +110,16 @@ function applySettings(patch: Partial<Settings>) {
 const resignLabels = (): Partial<Record<Color, string>> =>
   vsCpu() ? { [settings.human]: 'Сдаться' } : { w: 'Сдаются белые', b: 'Сдаются чёрные' };
 
-const showState = () =>
-  panel.update({ moves: game.history(), captured: game.captured(), outcome: game.outcome(), resign: resignLabels() });
+const showState = () => {
+  const captured = game.captured();
+  panel.update({ moves: game.history(), captured, outcome: game.outcome(), resign: resignLabels() });
+  if (tray.set(captured)) wake();
+  if (!game.outcome().over) {
+    finaleToken++; // партия идёт (новая или после отмены): убираем осколки, конфетти и надпись
+    finale.clear();
+    overlay.clear();
+  }
+};
 
 /** Завершает партию (сдача или ничья): отменяет расчёт компьютера, сохраняет и обновляет панель. */
 function endGame(action: () => boolean) {
@@ -76,6 +128,7 @@ function endGame(action: () => boolean) {
   controller.deselect();
   persist(game);
   showState();
+  announceEnd(150);
 }
 
 function resign(loser: Color) {
@@ -115,6 +168,10 @@ const controller = createController({
   dom: renderer.domElement, camera, pieces, animator, highlights, game,
   isHuman: humanTurn,
   onSettled: () => void think(),
+  onMove: (m) => {
+    playSound(soundKind(m));
+    if (game.outcome().over) announceEnd(700);
+  },
   onChange: () => {
     persist(game);
     showState();

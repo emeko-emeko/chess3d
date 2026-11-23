@@ -7,6 +7,9 @@ export const LIMITS = {
   maxDistance: 22,
 };
 
+/** Угол от вертикали для видов за игроков. Было 45°; 35° выше: высокие фигуры меньше закрывают пешки за собой (CHE-12). */
+const DEFAULT_POLAR = (35 * Math.PI) / 180;
+
 /** Цель камеры (центр взгляда) не выходит за доску: половина стороны 4 + запас на рамку. */
 export const PAN_LIMIT = 4.5;
 
@@ -41,8 +44,8 @@ export interface View {
 }
 
 export const VIEWS: readonly View[] = [
-  { id: 'white', label: 'За белых', key: '1', azimuth: 0, polar: Math.PI / 4, distance: 15.5 },
-  { id: 'black', label: 'За чёрных', key: '2', azimuth: Math.PI, polar: Math.PI / 4, distance: 15.5 },
+  { id: 'white', label: 'За белых', key: '1', azimuth: 0, polar: DEFAULT_POLAR, distance: 15.5 },
+  { id: 'black', label: 'За чёрных', key: '2', azimuth: Math.PI, polar: DEFAULT_POLAR, distance: 15.5 },
   { id: 'top', label: 'Сверху', key: '3', azimuth: 0, polar: LIMITS.minPolar, distance: 15 },
   { id: 'left', label: 'Слева', key: '4', azimuth: -Math.PI / 2, polar: 1.15, distance: 15 },
   { id: 'right', label: 'Справа', key: '5', azimuth: Math.PI / 2, polar: 1.15, distance: 15 },

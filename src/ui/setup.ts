@@ -1,5 +1,6 @@
 import { LEVELS } from '../ai/levels';
-import type { Settings } from '../game/settings';
+import type { Settings, StyleId } from '../game/settings';
+import { STYLES } from '../scene/styles';
 
 const THINKING = 'Компьютер думает…';
 
@@ -8,22 +9,42 @@ export function createSetup(onChange: (patch: Partial<Settings>) => void) {
   const el = document.createElement('div');
   el.className = 'setup';
 
-  const field = (label: string, options: Array<[string, string]>, key: 'mode' | 'side' | 'level') => {
+  const field = (
+    label: string,
+    options: Array<[string, string]>,
+    key: keyof Settings,
+    parent: HTMLElement = el,
+    parse: (v: string) => Settings[typeof key] = (v) => v as Settings[typeof key],
+  ) => {
     const row = document.createElement('label');
     row.textContent = label;
     const select = document.createElement('select');
     for (const [value, text] of options) select.add(new Option(text, value));
-    select.addEventListener('change', () =>
-      onChange({ [key]: key === 'level' ? Number(select.value) : select.value } as Partial<Settings>),
-    );
+    select.addEventListener('change', () => onChange({ [key]: parse(select.value) } as Partial<Settings>));
     row.append(select);
-    el.append(row);
+    parent.append(row);
     return { row, select };
   };
 
   const mode = field('Игра', [['pvp', 'Вдвоём'], ['cpu', 'Против компьютера']], 'mode');
   const side = field('Вы играете', [['w', 'Белыми'], ['b', 'Чёрными'], ['random', 'Случайно']], 'side');
-  const level = field('Уровень', LEVELS.map((l, i): [string, string] => [String(i), l.name]), 'level');
+  const level = field('Уровень', LEVELS.map((l, i): [string, string] => [String(i), l.name]), 'level', el, Number);
+
+  // Оформление и звук: свёрнуто, чтобы панель не росла
+  const more = document.createElement('details');
+  more.className = 'more';
+  const summary = document.createElement('summary');
+  summary.textContent = 'Настройки';
+  more.append(summary);
+  el.append(more);
+  const sound = field('Звук', [['on', 'Включён'], ['off', 'Выключен']], 'sound', more, (v) => v === 'on');
+  const theme = field('Тема', [['dark', 'Тёмная'], ['light', 'Светлая']], 'theme', more);
+  const style = field(
+    'Доска и фигуры',
+    (Object.keys(STYLES) as StyleId[]).map((id): [string, string] => [id, STYLES[id].label]),
+    'style',
+    more,
+  );
 
   const status = document.createElement('div');
   status.className = 'thinking';
@@ -51,6 +72,9 @@ export function createSetup(onChange: (patch: Partial<Settings>) => void) {
       mode.select.value = s.mode;
       side.select.value = s.side;
       level.select.value = String(s.level);
+      sound.select.value = s.sound ? 'on' : 'off';
+      theme.select.value = s.theme;
+      style.select.value = s.style;
       side.row.hidden = level.row.hidden = s.mode !== 'cpu';
     },
     thinking(on: boolean) {

@@ -5,6 +5,7 @@ const EDGE = 4 * SQUARE_SIZE + 0.2; // середина рамки (ширина
 const SIZE = 0.3;
 const COLOR = '#e8d9b5';
 const FRAME_TOP = -0.01; // верх рамки (board.ts: центр -0.11, высота 0.2)
+const FONT = "600 96px Inter, system-ui, sans-serif";
 
 export interface LabelSpec {
   text: string;
@@ -40,12 +41,21 @@ function glyphMaterial(text: string): THREE.MeshBasicMaterial {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 128;
   const g = canvas.getContext('2d')!;
-  g.fillStyle = COLOR;
-  g.font = '600 96px system-ui, sans-serif';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.fillText(text, 64, 68);
+  const draw = () => {
+    g.clearRect(0, 0, 128, 128);
+    g.fillStyle = COLOR;
+    g.font = FONT;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(text, 64, 68);
+  };
+  draw();
   const map = new THREE.CanvasTexture(canvas);
+  // Inter подгружается позже первой отрисовки: перерисовываем буквы, когда шрифт готов
+  void document.fonts?.load(FONT).then(() => {
+    draw();
+    map.needsUpdate = true;
+  });
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 4;
   return new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false });

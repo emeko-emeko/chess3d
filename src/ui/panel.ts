@@ -1,5 +1,6 @@
 import './panel.css';
 import type { Color, Outcome } from '../game/game';
+import { materialBalance } from '../game/material';
 
 export interface PanelState {
   moves: string[]; // SAN по порядку
@@ -18,7 +19,7 @@ const REASON = {
   draw: 'Ничья',
 } as const;
 
-const resultText = (o: Outcome) => {
+export const resultText = (o: Outcome) => {
   if (!o.over) return '';
   const winner = o.winner === 'w' ? 'белые' : 'чёрные';
   if (o.reason === 'checkmate') return `Мат. Победили ${winner}`;
@@ -26,14 +27,15 @@ const resultText = (o: Outcome) => {
   return REASON[o.reason];
 };
 
-// Взятые фигуры рисуем цветом самой фигуры: белые взяли чёрные, и наоборот.
-const GLYPH: Record<Color, Record<string, string>> = {
-  b: { q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' },
-  w: { q: '♕', r: '♖', b: '♗', n: '♘', p: '♙' },
+// Иконки в духе chess.com: контур 2 px, без заливки, кроме флага (цвет стороны)
+const ICON = {
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+  fresh: '<path d="M12 5v14M5 12h14"/>',
+  flag: '<path d="M6 21V4"/><path d="M6 4.5h12l-3 4.2 3 4.3H6"/>',
 };
-const ORDER = 'qrbnp';
+const FLAG_FILL: Record<Color, string> = { w: '#f3ead7', b: '#1b1d22' };
 
-/** Панель: список ходов, взятые фигуры, «Отмена хода» и «Новая партия». */
+/** Панель: список ходов, перевес материала и ряд кнопок-иконок (отмена, новая партия, сдача, ничья). */
 export function createPanel(
   onUndo: () => void,
   onNew: () => void,
@@ -45,52 +47,61 @@ export function createPanel(
   el.className = 'panel';
   el.setAttribute('aria-label', 'Партия');
 
-  const lost = (cls: string) => {
-    const d = document.createElement('div');
-    d.className = `captured ${cls}`;
-    return d;
-  };
-  const byWhite = lost('by-white'); // взято белыми (чёрные фигуры)
-  const byBlack = lost('by-black');
+  const material = document.createElement('div');
+  material.className = 'material';
   const list = document.createElement('ol');
   list.className = 'moves';
   list.setAttribute('aria-label', 'Ходы');
 
-  const button = (text: string, onClick: () => void) => {
+  /** Кнопка-иконка: подпись только в `aria-label` и подсказке. `inner` — содержимое SVG 24×24 или текст. */
+  const iconButton = (label: string, inner: string, onClick: () => void, svg = true) => {
     const b = document.createElement('button');
     b.type = 'button';
-    b.textContent = text;
+    b.title = label;
+    b.setAttribute('aria-label', label);
+    if (svg) {
+      b.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+    } else {
+      b.textContent = inner;
+      b.classList.add('glyph');
+    }
     b.addEventListener('click', onClick);
     return b;
   };
-  const undo = button('Отмена хода', onUndo);
-  const fresh = button('Новая партия', onNew);
+  const undo = iconButton('Отмена хода', ICON.undo, onUndo);
+  const fresh = iconButton('Новая партия', ICON.fresh, onNew);
+  const resignW = iconButton('', ICON.flag, () => onResign('w'));
+  const resignB = iconButton('', ICON.flag, () => onResign('b'));
+  resignW.querySelector('svg')!.style.fill = FLAG_FILL.w;
+  resignB.querySelector('svg')!.style.fill = FLAG_FILL.b;
+  const draw = iconButton('Предложить ничью', '½', onDraw, false);
   const actions = document.createElement('div');
   actions.className = 'actions';
-  actions.append(undo, fresh);
-
-  const resignW = button('', () => onResign('w'));
-  const resignB = button('', () => onResign('b'));
-  const draw = button('Предложить ничью', onDraw);
-  const finish = document.createElement('div');
-  finish.className = 'actions finish';
-  finish.append(resignW, resignB, draw);
+  actions.append(undo, resignW, resignB, draw, fresh);
 
   const result = document.createElement('div');
   result.className = 'result';
   result.setAttribute('role', 'status'); // скринридер зачитает итог сам
 
-  el.append(setup, byBlack, list, byWhite, result, finish, actions);
-  document.body.appendChild(el);
+  // На узком экране панель закрывает доску: по умолчанию свёрнута в одну кнопку (на широком кнопка скрыта CSS)
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.textContent = 'Меню';
+  toggle.className = 'panel-toggle';
+  toggle.setAttribute('aria-expanded', 'false');
+  toggle.addEventListener('click', () => {
+    toggle.setAttribute('aria-expanded', String(el.classList.toggle('open')));
+  });
 
-  const glyphs = (color: Color, types: string[]) =>
-    [...types].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)).map((t) => GLYPH[color === 'w' ? 'b' : 'w'][t]).join('');
+  el.append(toggle, setup, list, material, result, actions);
+  document.body.appendChild(el);
 
   return {
     update({ moves, captured, outcome, resign }: PanelState) {
       for (const [btn, color] of [[resignW, 'w'], [resignB, 'b']] as const) {
         btn.hidden = !resign[color];
-        btn.textContent = resign[color] ?? '';
+        btn.title = resign[color] ?? '';
+        btn.setAttribute('aria-label', btn.title);
         btn.disabled = outcome.over;
       }
       draw.disabled = outcome.over;
@@ -102,8 +113,9 @@ export function createPanel(
         }),
       );
       list.scrollTop = list.scrollHeight;
-      byWhite.textContent = glyphs('w', captured.w);
-      byBlack.textContent = glyphs('b', captured.b);
+      const lead = materialBalance(captured);
+      material.hidden = lead === 0;
+      material.textContent = lead === 0 ? '' : `Перевес ${lead > 0 ? 'белых' : 'чёрных'}: +${Math.abs(lead)}`;
       result.textContent = resultText(outcome);
       result.hidden = !outcome.over;
       // после сдачи в пустой партии кнопки нужны: undo снимает сдачу, «Новая партия» начинает заново

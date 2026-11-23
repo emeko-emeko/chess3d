@@ -18,7 +18,7 @@ describe('resolveHuman', () => {
 describe('настройки', () => {
   it('сохраняются и читаются обратно', () => {
     const store = fakeStore();
-    const s = { mode: 'cpu', side: 'random', human: 'b', level: 3 } as const;
+    const s = { mode: 'cpu', side: 'random', human: 'b', level: 3, sound: false, theme: 'light', style: 'marble' } as const;
     saveSettings(s, store);
     expect(loadSettings(store)).toEqual(s);
   });
@@ -28,6 +28,18 @@ describe('настройки', () => {
     expect(loadSettings(fakeStore('{не json'))).toEqual(DEFAULT_SETTINGS);
     expect(loadSettings(fakeStore('{"mode":"x","side":"z","human":"q","level":99}'))).toEqual(DEFAULT_SETTINGS);
     expect(loadSettings(null)).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('старое сохранение без звука, темы и стиля читается со значениями по умолчанию', () => {
+    const old = '{"mode":"cpu","side":"b","human":"b","level":2}';
+    expect(loadSettings(fakeStore(old))).toEqual({
+      ...DEFAULT_SETTINGS, mode: 'cpu', side: 'b', human: 'b', level: 2,
+    });
+  });
+
+  it('неизвестные тема и стиль заменяются значением по умолчанию', () => {
+    const s = loadSettings(fakeStore('{"theme":"neon","style":"gold","sound":"no"}'));
+    expect(s).toMatchObject({ theme: 'dark', style: 'classic', sound: true });
   });
 
   it('недоступное хранилище не бросает', () => {

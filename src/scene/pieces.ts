@@ -2,13 +2,7 @@ import * as THREE from 'three';
 import { parseFen, type PieceColor, type PieceType } from './fen';
 import type { Animator } from './animator';
 import { BOARD_TOP, squareToPosition } from './squares';
-
-const COLORS: Record<PieceColor, number> = { w: 0xf2ede0, b: 0x2b2b30 };
-
-const materials = {
-  w: new THREE.MeshStandardMaterial({ color: COLORS.w, roughness: 0.45, flatShading: true }),
-  b: new THREE.MeshStandardMaterial({ color: COLORS.b, roughness: 0.4, flatShading: true }),
-};
+import { pieceMaterials } from './styles';
 
 /** Профиль [радиус, высота] для LatheGeometry, снизу вверх. */
 function lathe(profile: [number, number][]): THREE.BufferGeometry {
@@ -89,7 +83,7 @@ function mesh(geo: THREE.BufferGeometry, x = 0, y = 0, z = 0): THREE.Mesh {
 export function createPiece(type: PieceType, color: PieceColor, square: string): THREE.Group {
   const piece = new THREE.Group();
   for (const part of builders[type](color)) {
-    part.material = materials[color];
+    part.material = pieceMaterials[color];
     part.castShadow = true;
     piece.add(part);
   }

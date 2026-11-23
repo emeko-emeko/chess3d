@@ -2,14 +2,12 @@ import * as THREE from 'three';
 import { createLabels } from './labels';
 import { SQUARE_SIZE, squareToPosition } from './squares';
 
-const LIGHT = 0xe8d9b5;
-const DARK = 0x8b5a3c;
-const FRAME = 0x3a2517;
+import { boardMaterials } from './styles';
 
 export function createBoard(): THREE.Group {
   const board = new THREE.Group();
   const geo = new THREE.BoxGeometry(SQUARE_SIZE, 0.2, SQUARE_SIZE);
-  const mats = [LIGHT, DARK].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.7 }));
+  const mats = [boardMaterials.light, boardMaterials.dark];
 
   for (let f = 0; f < 8; f++) {
     for (let r = 0; r < 8; r++) {
@@ -25,7 +23,7 @@ export function createBoard(): THREE.Group {
 
   const frame = new THREE.Mesh(
     new THREE.BoxGeometry(8 * SQUARE_SIZE + 0.8, 0.2, 8 * SQUARE_SIZE + 0.8),
-    new THREE.MeshStandardMaterial({ color: FRAME, roughness: 0.8 }),
+    boardMaterials.frame,
   );
   frame.position.y = -0.11; // под клетками, видна только рамка по краю
   frame.receiveShadow = true;

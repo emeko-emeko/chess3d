@@ -57,7 +57,9 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, dom: HTMLElemen
     controls.enabled = false; // во время перехода ввод заблокирован
   }
 
-  function update(dt: number) {
+  /** Двигает камеру; true — картинка изменилась (переход, зум, вращение с инерцией) и кадр нужен. */
+  function update(dt: number): boolean {
+    let moving = fly !== null || zoomGoal !== null;
     if (fly) {
       fly.t = Math.min(1, fly.t + dt / FLY_SECONDS);
       const k = ease(fly.t);
@@ -82,7 +84,7 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, dom: HTMLElemen
       camera.position.copy(controls.target).add(offset.setLength(done ? zoomGoal : next));
       if (done) zoomGoal = null;
     }
-    controls.update();
+    moving = controls.update() || moving;
 
     // Цель не выходит за доску: сдвигаем цель и камеру вместе, чтобы угол обзора не менялся.
     const t = controls.target;
@@ -94,7 +96,9 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, dom: HTMLElemen
       t.z += dz;
       camera.position.x += dx;
       camera.position.z += dz;
+      moving = true;
     }
+    return moving;
   }
 
   // Прокрутка: плавный зум. Перехватываем колесо раньше OrbitControls (он зумит ступенями);
