@@ -15,12 +15,22 @@ import { createPanel, resultText } from './ui/panel';
 import { createSetup } from './ui/setup';
 import { createShowcase } from './ui/showcase';
 import { createViewBar } from './ui/views';
+import { connectRoom, newRoomId, roomIdFromUrl, type RoomState } from './net/room';
 
 const { rig, camera, renderer, pieces, highlights, animator, tray, finale, wake, setBackground } = createScene(document.body);
 createViewBar((id) => rig.setView(id));
 const game = createGame();
 const settings = loadSettings();
 const sounds = createSounds();
+
+// Онлайн: адрес `?room=...`. Место и состояние приходят с сервера, локальная партия их повторяет.
+const roomId = roomIdFromUrl();
+const online = roomId !== null;
+let seat: Color | null = null;
+let link: ReturnType<typeof connectRoom> | null = null;
+let lastState: RoomState | null = null;
+let remoteDraw: Color | null = null;
+let status = 'Подключение…';
 
 /** Тема, фон сцены и материалы по текущим настройкам. */
 function applyLook() {
@@ -43,7 +53,7 @@ function announceEnd(delayMs: number) {
   setTimeout(() => {
     const o = game.outcome();
     if (token !== finaleToken || !o.over) return;
-    const human = vsCpu() ? settings.human : null;
+    const human = online ? seat : vsCpu() ? settings.human : null;
     const kind = endSound(o, human) as FinaleKind; // конец партии: win, lose или draw
     const winner = o.winner;
     const kingScene = !!winner && (o.reason === 'checkmate' || o.reason === 'resign');
@@ -59,7 +69,7 @@ function announceEnd(delayMs: number) {
 }
 
 const vsCpu = () => settings.mode === 'cpu';
-const humanTurn = () => !vsCpu() || game.turn() === settings.human;
+const humanTurn = () => (online ? game.turn() === seat : !vsCpu() || game.turn() === settings.human);
 const faceHuman = () => {
   if (vsCpu()) rig.setView(settings.human === 'b' ? 'black' : 'white');
 };
@@ -78,7 +88,7 @@ function stopThinking() {
 
 /** Ход компьютера, если сейчас его очередь. Безопасно вызывать когда угодно: лишние вызовы ничего не делают. */
 async function think() {
-  if (humanTurn() || thinking || game.outcome().over) return;
+  if (online || humanTurn() || thinking || game.outcome().over) return;
   const mine = ++epoch;
   thinking = true;
   setup.thinking(true);
@@ -95,6 +105,10 @@ async function think() {
 }
 
 function applySettings(patch: Partial<Settings>) {
+  if (online && ('mode' in patch || 'side' in patch || 'level' in patch)) {
+    setup.say('В онлайн-партии эти настройки недоступны');
+    return setup.set(settings);
+  }
   Object.assign(settings, patch);
   if (patch.side) settings.human = resolveHuman(patch.side); // «случайно» бросает жребий сразу
   saveSettings(settings);
@@ -109,7 +123,9 @@ function applySettings(patch: Partial<Settings>) {
 
 /** Сдача доступна любому игроку в любой момент: вдвоём две кнопки, против компьютера одна. */
 const resignLabels = (): Partial<Record<Color, string>> =>
-  vsCpu() ? { [settings.human]: 'Сдаться' } : { w: 'Сдаются белые', b: 'Сдаются чёрные' };
+  online
+    ? seat ? { [seat]: 'Сдаться' } : {}
+    : vsCpu() ? { [settings.human]: 'Сдаться' } : { w: 'Сдаются белые', b: 'Сдаются чёрные' };
 
 const showState = () => {
   const captured = game.captured();
@@ -134,6 +150,10 @@ function endGame(action: () => boolean) {
 
 function resign(loser: Color) {
   if (game.outcome().over) return;
+  if (online) {
+    if (loser === seat && confirm('Сдаться?')) link?.send({ type: 'resign' });
+    return;
+  }
   const who = vsCpu() ? 'Сдаться?' : `${loser === 'w' ? 'Белые' : 'Чёрные'} сдаются?`;
   if (confirm(who)) endGame(() => game.resign(loser));
 }
@@ -143,6 +163,16 @@ let evaluating = false;
 /** Вдвоём — подтверждение обоих; против компьютера решает оценка позиции Stockfish. */
 async function offerDraw() {
   if (game.outcome().over || evaluating) return;
+  if (online) {
+    if (!seat) return;
+    if (remoteDraw && remoteDraw !== seat) {
+      if (confirm('Принять ничью?')) link?.send({ type: 'acceptDraw' });
+    } else {
+      link?.send({ type: 'offerDraw' });
+      setup.say('Предложение ничьи отправлено');
+    }
+    return;
+  }
   if (!vsCpu()) {
     if (confirm('Оба игрока согласны на ничью?')) endGame(() => game.agreeDraw());
     return;
@@ -171,6 +201,7 @@ const controller = createController({
   onSettled: () => void think(),
   onMove: (m) => {
     playSound(soundKind(m));
+    link?.send({ type: 'move', from: m.from, to: m.to, promotion: m.promotion });
     if (game.outcome().over) announceEnd(700);
   },
   onChange: () => {
@@ -182,6 +213,7 @@ const controller = createController({
 const setup = createSetup(applySettings);
 const panel = createPanel(
   () => {
+    if (online) return setup.say('В онлайн-партии отмена хода недоступна');
     if (controller.reopen()) { // сначала снимаем сдачу или ничью, ходы остаются
       stopThinking();
       void think();
@@ -194,6 +226,7 @@ const panel = createPanel(
     void think();
   },
   () => {
+    if (online) return setup.say('В онлайн-партии новая партия недоступна');
     if (!confirm('Начать новую партию? Текущая будет потеряна.') || !controller.reset()) return;
     stopThinking();
     if (settings.side === 'random') {
@@ -213,6 +246,60 @@ if (restore(game)) controller.sync();
 showState();
 faceHuman();
 void think();
+
+// Строка онлайн-статуса с ссылкой: в офлайне скрыта, рядом кнопка входа в онлайн.
+const info = document.createElement('div');
+info.className = 'online';
+info.hidden = !online;
+setup.el.append(info);
+
+function renderInfo() {
+  const who = seat ? `Вы играете ${seat === 'w' ? 'белыми' : 'чёрными'}` : 'Место не занято';
+  const opp = lastState && seat ? (lastState.seats[seat === 'w' ? 'b' : 'w'] ? 'соперник в комнате' : 'ждём соперника') : '';
+  info.textContent = [who, opp, status].filter(Boolean).join('. ') + `. Ссылка: ${location.href}`;
+}
+
+/** Состояние от сервера: подтягиваем партию, если она отличается от локальной (свой ход приходит эхом). */
+function applyRemote(s: RoomState) {
+  const wasOver = game.outcome().over;
+  if (s.pgn !== game.save()) {
+    if (s.pgn) game.load(s.pgn);
+    else game.reset();
+    controller.sync();
+  }
+  lastState = s;
+  remoteDraw = s.drawOffer;
+  persist(game);
+  showState();
+  if (!wasOver && game.outcome().over) announceEnd(150);
+  if (s.drawOffer && s.drawOffer !== seat) setup.say('Соперник предлагает ничью: нажмите «Ничья», чтобы принять');
+  renderInfo();
+}
+
+if (online) {
+  renderInfo();
+  link = connectRoom(roomId, {
+    onSeat: (s) => {
+      seat = s;
+      rig.setView(s === 'b' ? 'black' : 'white');
+      renderInfo();
+    },
+    onState: applyRemote,
+    onError: (e) => setup.say(e),
+    onStatus: (t) => {
+      status = t;
+      renderInfo();
+    },
+  });
+} else {
+  const start = document.createElement('button');
+  start.className = 'online-start';
+  start.textContent = 'Онлайн по ссылке';
+  start.addEventListener('click', () => {
+    location.href = `${location.pathname}?room=${newRoomId()}`;
+  });
+  setup.el.append(start);
+}
 
 // ВРЕМЕННО: витрина финалов и звуков по адресу ?showcase. Удалить вместе с src/ui/showcase.ts.
 if (new URLSearchParams(location.search).has('showcase')) {

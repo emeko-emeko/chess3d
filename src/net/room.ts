@@ -1,0 +1,118 @@
+import type { Color, PromotionType } from '../game/game';
+
+/** Публичное состояние комнаты с сервера (без токенов). */
+export interface RoomState {
+  fen: string;
+  pgn: string;
+  seats: Record<Color, boolean>;
+  over: boolean;
+  drawOffer: Color | null;
+}
+
+/** Действия игрока, которые уходят на сервер. */
+export type Action =
+  | { type: 'move'; from: string; to: string; promotion?: PromotionType }
+  | { type: 'resign' }
+  | { type: 'offerDraw' }
+  | { type: 'acceptDraw' };
+
+interface Handlers {
+  onSeat(seat: Color): void;
+  onState(state: RoomState): void;
+  onError(error: string): void;
+  onStatus(text: string): void;
+}
+
+/** Адрес сервера PartyKit; в продакшене задаётся при сборке через VITE_PARTY_HOST. */
+const HOST: string = import.meta.env.VITE_PARTY_HOST ?? 'localhost:1999';
+const tokenKey = (room: string) => `chess3d-seat:${room}`;
+
+// localStorage может быть недоступен (приватный режим, заблокированные данные сайта): тогда место не сохранится.
+function readToken(room: string): string | null {
+  try {
+    return localStorage.getItem(tokenKey(room));
+  } catch {
+    return null;
+  }
+}
+function writeToken(room: string, token: string | null) {
+  try {
+    if (token) localStorage.setItem(tokenKey(room), token);
+    else localStorage.removeItem(tokenKey(room));
+  } catch {
+    /* без сохранения место потеряется при перезагрузке; игра при этом продолжается */
+  }
+}
+
+/** Идентификатор комнаты из адреса `?room=...`; null, если это офлайн-партия. */
+export function roomIdFromUrl(): string | null {
+  return new URLSearchParams(location.search).get('room');
+}
+
+/** Новый случайный идентификатор комнаты (несекретный: место защищает токен). */
+export const newRoomId = () => crypto.randomUUID().slice(0, 8);
+
+/**
+ * Подключение к комнате с переподключением. Токен места хранится отдельно для каждой комнаты,
+ * чтобы вернуться на своё место по той же ссылке.
+ */
+export function connectRoom(room: string, h: Handlers) {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  let ws: WebSocket | null = null;
+  let closed = false;
+  let delay = 1000;
+
+  const open = () => {
+    ws = new WebSocket(`${proto}://${HOST}/parties/main/${room}`);
+    ws.onopen = () => {
+      delay = 1000;
+      h.onStatus('Подключено');
+      ws?.send(JSON.stringify({ type: 'join', token: readToken(room) ?? undefined }));
+    };
+    ws.onmessage = (e) => {
+      let m: { type: string; [k: string]: unknown };
+      try {
+        m = JSON.parse(String(e.data));
+      } catch {
+        return;
+      }
+      if (m.type === 'seat') {
+        writeToken(room, m.token as string);
+        h.onSeat(m.seat as Color);
+      } else if (m.type === 'state') {
+        h.onState(m.state as RoomState);
+      } else if (m.type === 'error') {
+        const error = m.error as string;
+        // Токен устарел (комната пересоздана): забываем его и садимся заново.
+        if (error === 'Место не найдено') {
+          writeToken(room, null);
+          ws?.send(JSON.stringify({ type: 'join' }));
+          return;
+        }
+        h.onError(error);
+      }
+    };
+    ws.onclose = () => {
+      if (closed) return;
+      h.onStatus('Нет связи, переподключаем…');
+      setTimeout(open, delay);
+      delay = Math.min(delay * 2, 8000);
+    };
+  };
+  open();
+
+  return {
+    send(action: Action): boolean {
+      if (ws?.readyState !== WebSocket.OPEN) {
+        h.onError('Нет связи с сервером');
+        return false;
+      }
+      ws.send(JSON.stringify(action));
+      return true;
+    },
+    close() {
+      closed = true;
+      ws?.close();
+    },
+  };
+}

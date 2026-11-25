@@ -4,3 +4,6 @@ dist
 .env.*
 *.local
 .playwright-mcp
+
+# PartyKit dev cache
+.partykit/
