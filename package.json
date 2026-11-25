@@ -5,18 +5,19 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && tsc -p tsconfig.party.json --noEmit && vite build",
     "test": "vitest run"
   },
   "dependencies": {
     "chess.js": "^1.4.0",
+    "partyserver": "^0.5.10",
     "three": "^0.187.0"
   },
   "devDependencies": {
     "@types/three": "^0.187.0",
-    "partykit": "^0.0.115",
     "typescript": "^7.0.2",
     "vite": "^8.3.8",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.1",
+    "wrangler": "^4.168.0"
   }
 }
