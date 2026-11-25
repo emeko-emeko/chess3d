@@ -7,3 +7,4 @@ dist
 
 # PartyKit dev cache
 .partykit/
+.wrangler/
