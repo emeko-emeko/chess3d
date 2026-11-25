@@ -36,8 +36,8 @@ describe('pickMate', () => {
   it('выбирает каждую из трёх анимаций и не выходит за границы', () => {
     expect(pickMate(() => 0)).toBe('fall');
     expect(pickMate(() => 0.5)).toBe('shatter');
-    expect(pickMate(() => 0.9)).toBe('crown');
-    expect(pickMate(() => 0.999999)).toBe('crown');
+    expect(pickMate(() => 0.9)).toBe('grave');
+    expect(pickMate(() => 0.999999)).toBe('grave');
   });
 });
 

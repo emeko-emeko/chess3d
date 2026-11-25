@@ -4,7 +4,7 @@ import type { PieceColor } from './fen';
 import { BOARD_TOP } from './squares';
 import { pieceMaterials } from './styles';
 
-export const MATE_ANIMATIONS = ['fall', 'shatter', 'crown'] as const;
+export const MATE_ANIMATIONS = ['fall', 'shatter', 'grave'] as const;
 export type MateAnimation = (typeof MATE_ANIMATIONS)[number];
 
 /** Случайная анимация короля при мате. `rnd` подставляется в тестах. */
@@ -117,20 +117,84 @@ export function createFinale(scene: THREE.Scene, pieces: THREE.Group, animator: 
     simulate(list);
   }
 
-  /** С короля слетает крест (две верхние детали) и катится по доске. */
-  function dropCrown(k: THREE.Object3D) {
-    const list: Debris[] = [];
-    for (const part of k.children.slice(1)) {
-      fx.attach(part); // из группы короля в fx с сохранением мирового положения
-      list.push({
-        obj: part,
-        v: new THREE.Vector3(rand(-0.9, 0.9), rand(1.5, 2.6), rand(-0.9, 0.9)),
-        w: new THREE.Vector3(sign() * rand(4, 10), sign() * rand(2, 6), sign() * rand(4, 10)),
-        rest: BOARD_TOP + 0.07,
-        done: false,
+  const SIDE = 0.6; // на сколько голова отлетает в сторону при уходе под землю
+  const SHIFT = 0.2; // сдвиг креста победителя по x; крест проигравшего садится зеркально, с другой стороны
+
+  /**
+   * Свой крест победителя сдвигается в сторону и наклоняется, не отрываясь от головы. Крест проигравшего по дуге
+   * падает на голову и садится зеркально ему. Оба становятся деталями короля победителя.
+   */
+  function crossScene(loser: THREE.Object3D, winner: THREE.Object3D | undefined) {
+    if (!winner) return;
+    const mine = epoch;
+    for (const part of winner.children.slice(1)) {
+      const home = part.position.clone(); // крест на голове, положение относительно короля
+      const shifted = home.clone().add(new THREE.Vector3(SHIFT, 0, 0));
+      void animator.run(0.6, (k) => {
+        if (mine !== epoch) return;
+        part.position.lerpVectors(home, shifted, k); // съезжает по голове, не отрываясь
       });
     }
-    simulate(list);
+    for (const part of loser.children.slice(1)) {
+      const local = part.position.clone(); // место на кресте проигравшего относительно короля
+      fx.attach(part);
+      const from = part.position.clone();
+      const seat = new THREE.Vector3(-SHIFT, local.y, 0); // зеркально кресту победителя
+      const to = winner.localToWorld(seat.clone());
+      void animator.run(1.1, (k) => {
+        if (mine !== epoch) return;
+        part.position.lerpVectors(from, to, k);
+        part.position.y += Math.sin(Math.PI * k) * 1.4; // дуга
+        part.rotation.y = k * Math.PI * 3;
+      }).then(() => {
+        if (mine !== epoch) return;
+        winner.add(part);
+        part.position.copy(seat);
+        part.rotation.set(0, 0, 0);
+      });
+    }
+  }
+
+  /**
+   * Король уходит под землю: тело опускается сквозь доску, из земли поднимается надгробие, а голова отлетает
+   * рядом и ложится на бок.
+   */
+  function grave(k: THREE.Object3D, color: PieceColor) {
+    const mine = epoch;
+    const headGeo = new THREE.LatheGeometry(
+      [new THREE.Vector2(0.3, 0), new THREE.Vector2(0.26, 0.18), new THREE.Vector2(0.1, 0.22), new THREE.Vector2(0, 0.22)],
+      8,
+    );
+    const slabGeo = new THREE.BoxGeometry(0.36, 0.46, 0.08);
+    const topGeo = new THREE.CylinderGeometry(0.18, 0.18, 0.08, 12);
+    const stoneMat = new THREE.MeshStandardMaterial({ color: '#9aa0a6', roughness: 0.9 });
+    owned.push(headGeo, slabGeo, topGeo, stoneMat);
+
+    const stone = new THREE.Group();
+    const slab = new THREE.Mesh(slabGeo, stoneMat);
+    slab.position.y = 0.23;
+    const top = new THREE.Mesh(topGeo, stoneMat);
+    top.rotation.x = Math.PI / 2; // полукруглая шапка надгробия
+    top.position.y = 0.46;
+    stone.add(slab, top);
+    stone.position.set(k.position.x, BOARD_TOP - 0.6, k.position.z);
+    fx.add(stone);
+
+    const head = new THREE.Mesh(headGeo, pieceMaterials[color]);
+    head.castShadow = true;
+    const from = new THREE.Vector3(k.position.x, BOARD_TOP + 1.1, k.position.z); // верх короля
+    const to = new THREE.Vector3(k.position.x + SIDE, BOARD_TOP + 0.3, k.position.z); // лежит на боку рядом
+    head.position.copy(from);
+    fx.add(head);
+
+    void animator.run(1.6, (t) => {
+      if (mine !== epoch) return;
+      k.position.y = BOARD_TOP - 1.8 * t; // тело уходит сквозь доску
+      stone.position.y = BOARD_TOP - 0.6 * (1 - t); // надгробие поднимается из земли
+      head.position.lerpVectors(from, to, t);
+      head.position.y += Math.sin(Math.PI * t) * 0.8;
+      head.rotation.z = t * (Math.PI / 2);
+    });
   }
 
   /** Конфетти: залп над королём победителя и дождь над его половиной доски. */
@@ -220,9 +284,10 @@ export function createFinale(scene: THREE.Scene, pieces: THREE.Group, animator: 
     mate(loser: PieceColor, kind: MateAnimation = pickMate()) {
       const k = king(loser);
       if (!k) return;
+      crossScene(k, king(loser === 'w' ? 'b' : 'w'));
       if (kind === 'fall') void fall(k);
       else if (kind === 'shatter') shatter(k, loser);
-      else dropCrown(k);
+      else grave(k, loser);
     },
     confetti,
     /** Убирает осколки, конфетти и останавливает их процессы (новая партия, отмена хода). */

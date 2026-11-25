@@ -13,6 +13,7 @@ import { pickMate } from './scene/finale';
 import { createFinaleOverlay, type FinaleKind } from './ui/finale';
 import { createPanel, resultText } from './ui/panel';
 import { createSetup } from './ui/setup';
+import { createShowcase } from './ui/showcase';
 import { createViewBar } from './ui/views';
 
 const { rig, camera, renderer, pieces, highlights, animator, tray, finale, wake, setBackground } = createScene(document.body);
@@ -212,3 +213,14 @@ if (restore(game)) controller.sync();
 showState();
 faceHuman();
 void think();
+
+// ВРЕМЕННО: витрина финалов и звуков по адресу ?showcase. Удалить вместе с src/ui/showcase.ts.
+if (new URLSearchParams(location.search).has('showcase')) {
+  createShowcase({
+    reset: () => controller.reset(),
+    mate: (kind) => finale.mate('b', kind),
+    celebrate: () => finale.confetti('w'),
+    show: () => overlay.show('win', 'Победа белых', 'Витрина'),
+    sound: (kind) => sounds.play(kind),
+  });
+}
