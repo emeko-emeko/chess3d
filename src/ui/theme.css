@@ -1,26 +1,37 @@
 :root {
-  --ui-bg: rgba(27, 29, 34, 0.88);
-  --ui-bg-strong: rgba(27, 29, 34, 0.96);
-  --ui-text: #f3ead7;
-  --ui-border: #8a7a5c;
-  --ui-btn: #2c3038;
-  --ui-btn-hover: #3a3f49;
-  --ui-accent: #ffd479;
-  --ui-on-accent: #1b1d22;
-  --ui-kbd: #e8d9b5;
-  --ui-font: 'Inter', system-ui, sans-serif;
+  /* «Шахматный клуб»: тёплый графит, кремовая бумага, латунь — один акцент */
+  --ui-bg: rgba(29, 26, 23, 0.94); /* поверхность панели */
+  --ui-bg-strong: #1d1a17;
+  --ui-raised: #27231f; /* карточка, кнопка */
+  --ui-raised-hover: #312c27;
+  --ui-text: #efe6d4;
+  --ui-text-2: #bdb19e;
+  --ui-text-3: #958a79;
+  --ui-hairline: rgba(239, 230, 212, 0.08);
+  --ui-accent: #c49a52; /* латунь */
+  --ui-on-accent: #1d1a17;
+  --ui-font: 'Source Sans 3', system-ui, sans-serif;
+  --ui-display: 'Cormorant Garamond', Georgia, serif;
+  --ui-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --ui-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  /* старые имена: на них ещё опираются диалоги */
+  --ui-btn: var(--ui-raised);
+  --ui-btn-hover: var(--ui-raised-hover);
+  --ui-border: var(--ui-hairline);
+  --ui-kbd: var(--ui-text-3);
   color-scheme: dark;
 }
 
 :root[data-theme='light'] {
-  --ui-bg: rgba(250, 246, 236, 0.92);
-  --ui-bg-strong: rgba(250, 246, 236, 0.98);
-  --ui-text: #2a2620;
-  --ui-border: #8a7a5c;
-  --ui-btn: #efe6d0;
-  --ui-btn-hover: #e2d6b8;
-  --ui-accent: #8a4b00;
-  --ui-on-accent: #ffffff;
-  --ui-kbd: #d9c9a0;
+  --ui-bg: rgba(243, 236, 224, 0.95);
+  --ui-bg-strong: #f3ece0;
+  --ui-raised: #e8dece;
+  --ui-raised-hover: #ddd1bd;
+  --ui-text: #2a2420;
+  --ui-text-2: #5a5046;
+  --ui-text-3: #6f6356;
+  --ui-hairline: rgba(42, 36, 32, 0.1);
+  --ui-accent: #8a6424; /* латунь темнее: контраст текста на бумаге */
+  --ui-on-accent: #fff8ec;
   color-scheme: light;
 }

@@ -1,5 +1,7 @@
 import { LEVELS } from '../ai/levels';
-import type { Settings, StyleId } from '../game/settings';
+import { SCENE_IDS, SOUND_SET_IDS, type Settings, type StyleId } from '../game/settings';
+import { SCENES } from '../scenes';
+import { SOUND_SETS } from '../audio/sounds';
 import { STYLES } from '../scene/styles';
 
 const THINKING = 'Компьютер думает…';
@@ -38,6 +40,7 @@ export function createSetup(onChange: (patch: Partial<Settings>) => void) {
   more.append(summary);
   el.append(more);
   const sound = field('Звук', [['on', 'Включён'], ['off', 'Выключен']], 'sound', more, (v) => v === 'on');
+  const soundSet = field('Набор звуков', SOUND_SET_IDS.map((id): [string, string] => [id, SOUND_SETS[id].label]), 'soundSet', more);
   const theme = field('Тема', [['dark', 'Тёмная'], ['light', 'Светлая']], 'theme', more);
   const style = field(
     'Доска и фигуры',
@@ -45,6 +48,11 @@ export function createSetup(onChange: (patch: Partial<Settings>) => void) {
     'style',
     more,
   );
+  const onOff = (v: string) => v === 'on';
+  const backdrop = field('Фон', SCENE_IDS.map((id): [string, string] => [id, SCENES[id].label]), 'scene', more);
+  const bgAnim = field('Анимация фона', [['on', 'Включена'], ['off', 'Выключена']], 'bgAnim', more, onOff);
+  const coords = field('Координаты', [['on', 'Показывать'], ['off', 'Скрыть']], 'coords', more, onOff);
+  const autoRotate = field('Поворот доски к ходящему (вдвоём)', [['off', 'Выключен'], ['on', 'Включён']], 'autoRotate', more, onOff);
 
   const status = document.createElement('div');
   status.className = 'thinking';
@@ -73,8 +81,16 @@ export function createSetup(onChange: (patch: Partial<Settings>) => void) {
       side.select.value = s.side;
       level.select.value = String(s.level);
       sound.select.value = s.sound ? 'on' : 'off';
+      soundSet.select.value = s.soundSet;
+      soundSet.row.hidden = !s.sound;
       theme.select.value = s.theme;
       style.select.value = s.style;
+      backdrop.select.value = s.scene;
+      bgAnim.select.value = s.bgAnim ? 'on' : 'off';
+      bgAnim.row.hidden = s.scene === 'none'; // у «Без фона» двигать нечего
+      coords.select.value = s.coords ? 'on' : 'off';
+      autoRotate.select.value = s.autoRotate ? 'on' : 'off';
+      autoRotate.row.hidden = s.mode !== 'pvp';
       side.row.hidden = level.row.hidden = s.mode !== 'cpu';
     },
     thinking(on: boolean) {

@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { SQUARE_SIZE, squareToPosition } from './squares';
+import { BOARD_TOP, SQUARE_SIZE, squareToPosition } from './squares';
 
-const EDGE = 4 * SQUARE_SIZE + 0.2; // середина рамки (ширина 0.4, board.ts)
-const SIZE = 0.3;
-const COLOR = '#e8d9b5';
-const FRAME_TOP = -0.01; // верх рамки (board.ts: центр -0.11, высота 0.2)
-const FONT = "600 96px Inter, system-ui, sans-serif";
+const EDGE = 4 * SQUARE_SIZE + 0.25; // посередине борта шириной 0.5 (board.ts)
+const SIZE = 0.4; // буква от 4.05 до 4.45: на клетки и за край рамки не заходит
+const COLOR = '#f1e4c3'; // кремовый: читается на тёмной раме
+const FRAME_TOP = BOARD_TOP; // рамка вровень с клетками (board.ts)
+const FONT = "600 100px 'Source Sans 3', system-ui, sans-serif";
 
 export interface LabelSpec {
   text: string;
@@ -51,24 +51,27 @@ function glyphMaterial(text: string): THREE.MeshBasicMaterial {
   };
   draw();
   const map = new THREE.CanvasTexture(canvas);
-  // Inter подгружается позже первой отрисовки: перерисовываем буквы, когда шрифт готов
+  // шрифт подгружается позже первой отрисовки: перерисовываем буквы, когда шрифт готов
   void document.fonts?.load(FONT).then(() => {
     draw();
     map.needsUpdate = true;
   });
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 4;
-  return new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false });
+  return new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: false }); // цвет как задан, без ACES
 }
 
 export function createLabels(): THREE.Group {
   const group = new THREE.Group();
+  group.name = 'labels'; // scene.ts разворачивает буквы к камере
   const mats = new Map<string, THREE.MeshBasicMaterial>();
   for (const s of labelSpecs()) {
     if (!mats.has(s.text)) mats.set(s.text, glyphMaterial(s.text));
     const m = new THREE.Mesh(geo, mats.get(s.text));
     m.position.set(s.x, FRAME_TOP + 0.015, s.z);
     m.rotation.y = s.turn;
+    // наружу от какой стороны доски смотрит подпись: scene.ts показывает только две ближние к зрителю
+    m.userData.side = Math.abs(s.x) === EDGE ? [Math.sign(s.x), 0] : [0, Math.sign(s.z)];
     group.add(m);
   }
   return group;

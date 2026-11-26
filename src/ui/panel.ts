@@ -1,13 +1,19 @@
 import './panel.css';
 import type { Color, Outcome } from '../game/game';
+import { formatClock } from '../game/clock';
 import { materialBalance } from '../game/material';
 
 export interface PanelState {
   moves: string[]; // SAN по порядку
   captured: Record<Color, string[]>; // по цвету взявшего
   outcome: Outcome;
+  turn: Color; // чей ход
   /** Кто может сдаться и подпись кнопки; сторона без подписи — кнопки нет. */
   resign: Partial<Record<Color, string>>;
+  /** Подписи игроков: «Белые», «Вы», «Компьютер · Любитель». */
+  names: Record<Color, string>;
+  /** Чья карточка внизу (ближе к игроку). */
+  bottom: Color;
 }
 
 const REASON = {
@@ -27,15 +33,39 @@ export const resultText = (o: Outcome) => {
   return REASON[o.reason];
 };
 
-// Иконки в духе chess.com: контур 2 px, без заливки, кроме флага (цвет стороны)
+// Линейные иконки 24×24, штрих 1.5, цвет текста
 const ICON = {
   undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
   fresh: '<path d="M12 5v14M5 12h14"/>',
   flag: '<path d="M6 21V4"/><path d="M6 4.5h12l-3 4.2 3 4.3H6"/>',
+  draw: '<path d="M5 9h14M5 15h14"/>',
 };
-const FLAG_FILL: Record<Color, string> = { w: '#f3ead7', b: '#1b1d22' };
 
-/** Панель: список ходов, перевес материала и ряд кнопок-иконок (отмена, новая партия, сдача, ничья). */
+/** Силуэты фигур 24×24 для взятых и для кружка игрока. */
+const PIECE: Record<string, string> = {
+  p: '<circle cx="12" cy="7" r="3"/><path d="M9.5 10.5h5l1.5 6.5h-8zM6.5 18h11l.8 2.5H5.7z"/>',
+  n: '<path d="M8 20.5h10.5l-.8-3.5c.3-3.8-.6-7.4-2.9-9.7L13.5 4l-1.2 2.2L8.6 8.8 6.5 13l1.8 1.3 3-1.8 1.2 1.1L9 17.2z"/>',
+  b: '<path d="M12 3.5c2.6 1.8 4 3.9 4 6 0 1.9-1 3.2-2.3 3.9l1 3.6H9.3l1-3.6C9 12.7 8 11.4 8 9.5c0-2.1 1.4-4.2 4-6z"/><path d="M6.5 18h11l.8 2.5H5.7z"/>',
+  r: '<path d="M7 4h2.2v2h1.7V4h2.2v2h1.7V4H17v4.5l-1.8 1.7V16H8.8v-5.8L7 8.5z"/><path d="M6.5 17h11l.8 3.5H5.7z"/>',
+  q: '<circle cx="5" cy="7" r="1.5"/><circle cx="12" cy="4.5" r="1.5"/><circle cx="19" cy="7" r="1.5"/><path d="M5.5 9l2.3 7h8.4l2.3-7-3.6 3L12 6.5 9.1 12z"/><path d="M6.5 17h11l.8 3.5H5.7z"/>',
+  k: '<path d="M11.2 2.5h1.6v1.7h1.7v1.6h-1.7v2H11.2v-2H9.5V4.2h1.7z"/><path d="M12 8c3.5 0 5.5 1.7 5.5 3.8 0 1.5-1 2.8-2.2 3.7l.7 1H8l.7-1C7.5 14.6 6.5 13.3 6.5 11.8 6.5 9.7 8.5 8 12 8z"/><path d="M6.5 17.5h11l.8 3H5.7z"/>',
+};
+const pieceSvg = (type: string, color: Color, size: number) =>
+  `<svg class="piece ${color}" viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">${PIECE[type]}</svg>`;
+const ORDER = 'qrbnp';
+const NAME_OF: Record<string, string> = { q: 'ферзь', r: 'ладья', b: 'слон', n: 'конь', p: 'пешка' };
+
+/** Карточка игрока: фигура его цвета, имя, взятые им фигуры с перевесом и время. */
+function playerCard() {
+  const el = document.createElement('section');
+  el.className = 'player';
+  el.innerHTML =
+    '<span class="avatar"></span><span class="name"></span><span class="time"></span><span class="taken"></span>';
+  const [avatar, name, time, taken] = Array.from(el.children) as HTMLElement[];
+  return { el, avatar, name, time, taken };
+}
+
+/** Панель: карточки игроков сверху и снизу, бланк ходов, итог, кнопки и настройки. */
 export function createPanel(
   onUndo: () => void,
   onNew: () => void,
@@ -47,79 +77,107 @@ export function createPanel(
   el.className = 'panel';
   el.setAttribute('aria-label', 'Партия');
 
-  const material = document.createElement('div');
-  material.className = 'material';
-  const list = document.createElement('ol');
-  list.className = 'moves';
-  list.setAttribute('aria-label', 'Ходы');
+  // для скринридера: чей ход (визуально это подсветка карточки)
+  const turn = document.createElement('div');
+  turn.className = 'sr-only';
+  turn.setAttribute('aria-live', 'polite');
 
-  /** Кнопка-иконка: подпись только в `aria-label` и подсказке. `inner` — содержимое SVG 24×24 или текст. */
-  const iconButton = (label: string, inner: string, onClick: () => void, svg = true) => {
+  const top = playerCard();
+  const bottom = playerCard();
+
+  // Бланк записи: номер хода, белые, чёрные
+  const sheet = document.createElement('div');
+  sheet.className = 'sheet';
+  const list = document.createElement('ol');
+  list.setAttribute('aria-label', 'Ходы');
+  sheet.append(list);
+
+  const result = document.createElement('div');
+  result.className = 'result';
+  const summary = document.createElement('p');
+  summary.setAttribute('role', 'status'); // скринридер зачитает итог сам
+  const again = document.createElement('button');
+  again.type = 'button';
+  again.className = 'primary';
+  again.textContent = 'Новая партия';
+  again.addEventListener('click', onNew);
+  result.append(summary, again);
+
+  /** Кнопка-иконка с подписью под ней. */
+  const iconButton = (label: string, inner: string, onClick: () => void) => {
     const b = document.createElement('button');
     b.type = 'button';
     b.title = label;
-    b.setAttribute('aria-label', label);
-    if (svg) {
-      b.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
-    } else {
-      b.textContent = inner;
-      b.classList.add('glyph');
-    }
+    b.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg><span class="caption">${label}</span>`;
     b.addEventListener('click', onClick);
     return b;
   };
-  const undo = iconButton('Отмена хода', ICON.undo, onUndo);
-  const fresh = iconButton('Новая партия', ICON.fresh, onNew);
-  const resignW = iconButton('', ICON.flag, () => onResign('w'));
-  const resignB = iconButton('', ICON.flag, () => onResign('b'));
-  resignW.querySelector('svg')!.style.fill = FLAG_FILL.w;
-  resignB.querySelector('svg')!.style.fill = FLAG_FILL.b;
-  const draw = iconButton('Предложить ничью', '½', onDraw, false);
+  const undo = iconButton('Отмена', ICON.undo, onUndo);
+  const resignW = iconButton('Сдаться', ICON.flag, () => onResign('w'));
+  const resignB = iconButton('Сдаться', ICON.flag, () => onResign('b'));
+  const draw = iconButton('Ничья', ICON.draw, onDraw);
+  const fresh = iconButton('Новая', ICON.fresh, onNew);
+  undo.setAttribute('aria-label', 'Отмена хода');
+  fresh.setAttribute('aria-label', 'Новая партия');
+  draw.setAttribute('aria-label', 'Предложить ничью');
   const actions = document.createElement('div');
   actions.className = 'actions';
   actions.append(undo, resignW, resignB, draw, fresh);
 
-  const result = document.createElement('div');
-  result.className = 'result';
-  result.setAttribute('role', 'status'); // скринридер зачитает итог сам
-
-  // На узком экране панель закрывает доску: по умолчанию свёрнута в одну кнопку (на широком кнопка скрыта CSS)
-  const toggle = document.createElement('button');
-  toggle.type = 'button';
-  toggle.textContent = 'Меню';
-  toggle.className = 'panel-toggle';
-  toggle.setAttribute('aria-expanded', 'false');
-  toggle.addEventListener('click', () => {
-    toggle.setAttribute('aria-expanded', String(el.classList.toggle('open')));
-  });
-
-  el.append(toggle, setup, list, material, result, actions);
+  el.append(turn, top.el, sheet, result, bottom.el, actions, setup);
   document.body.appendChild(el);
 
+  let cards: Record<Color, ReturnType<typeof playerCard>> = { w: bottom, b: top };
+
   return {
-    update({ moves, captured, outcome, resign }: PanelState) {
+    update({ moves, captured, outcome, turn: side, resign, names, bottom: near }: PanelState) {
+      cards = near === 'w' ? { w: bottom, b: top } : { w: top, b: bottom };
+      const running = outcome.over ? null : side;
+      turn.textContent = running ? (side === 'w' ? 'Ход белых' : 'Ход чёрных') : '';
+      const lead = materialBalance(captured);
+      for (const c of ['w', 'b'] as const) {
+        const card = cards[c];
+        card.el.dataset.active = String(running === c);
+        card.avatar.innerHTML = pieceSvg('k', c, 22);
+        card.name.textContent = names[c];
+        const foe: Color = c === 'w' ? 'b' : 'w';
+        const sorted = [...captured[c]].sort((x, y) => ORDER.indexOf(x) - ORDER.indexOf(y));
+        const plus = (c === 'w' ? lead > 0 : lead < 0) ? `<span class="lead">+${Math.abs(lead)}</span>` : '';
+        card.taken.innerHTML = sorted.map((t) => pieceSvg(t, foe, 16)).join('') + plus; // пусто — просто пусто
+        card.taken.setAttribute('aria-label', sorted.length ? `Взято: ${sorted.map((t) => NAME_OF[t]).join(', ')}` : 'Ничего не взято');
+      }
       for (const [btn, color] of [[resignW, 'w'], [resignB, 'b']] as const) {
         btn.hidden = !resign[color];
         btn.title = resign[color] ?? '';
         btn.setAttribute('aria-label', btn.title);
+        btn.querySelector('.caption')!.textContent = resign[color] ?? '';
         btn.disabled = outcome.over;
       }
       draw.disabled = outcome.over;
       list.replaceChildren(
         ...Array.from({ length: Math.ceil(moves.length / 2) }, (_, i) => {
           const li = document.createElement('li');
-          li.textContent = `${i + 1}. ${moves[2 * i]}${moves[2 * i + 1] ? ' ' + moves[2 * i + 1] : ''}`;
+          const row = [String(i + 1), moves[2 * i], moves[2 * i + 1] ?? ''].map((t) => {
+            const s = document.createElement('span');
+            s.textContent = t;
+            return s;
+          });
+          row[0].className = 'n';
+          li.append(...row);
+          if (2 * i + 2 >= moves.length) li.className = 'last';
           return li;
         }),
       );
+      sheet.hidden = !moves.length;
       list.scrollTop = list.scrollHeight;
-      const lead = materialBalance(captured);
-      material.hidden = lead === 0;
-      material.textContent = lead === 0 ? '' : `Перевес ${lead > 0 ? 'белых' : 'чёрных'}: +${Math.abs(lead)}`;
-      result.textContent = resultText(outcome);
+      summary.textContent = resultText(outcome);
       result.hidden = !outcome.over;
       // после сдачи в пустой партии кнопки нужны: undo снимает сдачу, «Новая партия» начинает заново
       undo.disabled = fresh.disabled = moves.length === 0 && !outcome.over;
+    },
+    /** Время игроков; вызывается раз в секунду. */
+    clock(ms: Record<Color, number>) {
+      for (const c of ['w', 'b'] as const) cards[c].time.textContent = formatClock(ms[c]);
     },
   };
 }

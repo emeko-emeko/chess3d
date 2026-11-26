@@ -1,91 +1,153 @@
 import * as THREE from 'three';
 import { parseFen, type PieceColor, type PieceType } from './fen';
 import type { Animator } from './animator';
-import { BOARD_TOP, squareToPosition } from './squares';
-import { pieceMaterials } from './styles';
+import { BOARD_TOP, SQUARE_SIZE, squareToPosition } from './squares';
+import { bishopMaterials, pieceMaterials } from './styles';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { knightHead } from './knight';
 
-/** Профиль [радиус, высота] для LatheGeometry, снизу вверх. */
-function lathe(profile: [number, number][]): THREE.BufferGeometry {
-  return new THREE.LatheGeometry(
-    profile.map(([r, y]) => new THREE.Vector2(r, y)),
-    8, // восьмигранник: угловатый силуэт
-  );
-}
+type Profile = [number, number][];
+const v2 = (pts: Profile) => pts.map(([x, y]) => new THREE.Vector2(x, y));
 
-const BASE: [number, number][] = [
-  [0, 0],
-  [0.36, 0],
-  [0.38, 0.06],
-  [0.34, 0.12],
-  [0.26, 0.18],
+/** Тело вращения по профилю [радиус, высота] снизу вверх; 40 сегментов и сглаженные нормали дают гладкую фигуру. */
+const lathe = (profile: Profile) => new THREE.LatheGeometry(v2(profile), 40);
+
+/** Деталь, повёрнутая вокруг вертикали и сдвинутая в точку. */
+const at = (geo: THREE.BufferGeometry, x: number, y: number, z = 0, turnY = 0) => geo.rotateY(turnY).translate(x, y, z);
+
+const sphere = (r: number, x: number, y: number, z = 0) => at(new THREE.SphereGeometry(r, 24, 16), x, y, z);
+
+/** n деталей по кругу радиуса r на высоте y, каждая развёрнута вдоль окружности. */
+const around = (n: number, r: number, y: number, make: () => THREE.BufferGeometry) =>
+  Array.from({ length: n }, (_, i) => {
+    const a = (i * 2 * Math.PI) / n + Math.PI / 2; // первая деталь смотрит к белым (+z)
+    return at(make(), Math.cos(a) * r, y, Math.sin(a) * r, Math.PI / 2 - a);
+  });
+
+/** Общее основание всех фигур: диск шириной 0.82 (после FOOTPRINT 0.75) клетки и кант-валик над ним. */
+const BASE: Profile = [
+  [0, 0], [0.4, 0], [0.41, 0.03], [0.4, 0.06], [0.36, 0.075],
+  [0.37, 0.1], [0.36, 0.125], [0.31, 0.145], [0.27, 0.18],
 ];
 
-/** Форма фигуры: набор мешей без материала. Высоты растут pawn < rook < bishop < queen < king. */
-const builders: Record<PieceType, (color: PieceColor) => THREE.Mesh[]> = {
+/** Профили задуманы с основанием 0.82 клетки; готовую фигуру сжимаем по горизонтали до 0.75. */
+const FOOTPRINT = 0.75 / 0.82;
+
+interface Parts {
+  body: THREE.BufferGeometry[]; // материал цвета фигуры
+  detail?: THREE.BufferGeometry[]; // тот же цвет, но без прорези: дно паза у слона
+}
+
+/** Формы фигур. Высоты относительно пешки (0.8): ладья 1.3, конь 1.45, слон 1.5, ферзь 1.75, король 1.95. */
+const builders: Record<PieceType, (color: PieceColor) => Parts> = {
+  p: () => ({
+    body: [
+      lathe([...BASE, [0.24, 0.21], [0.17, 0.3], [0.12, 0.43], [0.1, 0.5], [0.19, 0.52], [0.2, 0.55], [0.12, 0.575], [0.09, 0.6], [0, 0.6]]),
+      sphere(0.15, 0, 0.65), // шар на тонкой шейке с воротничком: сверху круг в кольце
+    ],
+  }),
+  r: () => ({
+    body: [
+      // башня с площадкой-чашей наверху и пятью зубцами по краю, между зубцами промежутки
+      lathe([...BASE, [0.27, 0.21], [0.22, 0.3], [0.2, 0.7], [0.23, 0.76], [0.3, 0.82], [0.31, 0.92], [0.19, 0.92], [0.19, 0.86], [0, 0.86]]),
+      // 4 зубца внутри края площадки (радиус 0.31): сверху читается башня, а не шестерёнка
+      ...around(4, 0.235, 0.98, () => new THREE.BoxGeometry(0.15, 0.12, 0.1)),
+    ],
+  }),
   n: (color) => {
-    // силуэт головы и шеи в плоскости XY (x вперёд), выдавленный по ширине
-    const s = new THREE.Shape();
-    s.moveTo(-0.16, 0.2);
-    for (const [x, y] of [
-      [0.16, 0.2], [0.12, 0.5], [0.12, 0.58], // колонна шеи
-      [0.26, 0.58], [0.42, 0.6], [0.5, 0.74], // нижняя часть лица срезана наискось
-      [0.22, 1.02], [0.16, 1.06], [0.1, 1.18], [0.04, 1.04], // линия носа от лба вниз ровно под 45°, ухо
-      [-0.06, 1.02], [-0.02, 0.94], [-0.14, 0.9], [-0.1, 0.82], [-0.2, 0.76], // грива зубцами
-      [-0.14, 0.66], [-0.22, 0.6], [-0.16, 0.5],
-    ]) s.lineTo(x, y);
-    const geo = new THREE.ExtrudeGeometry(s, { depth: 0.28, bevelEnabled: false });
-    geo.translate(0, 0, -0.14);
-    const head = mesh(geo);
-    head.rotation.y = color === 'w' ? Math.PI / 2 : -Math.PI / 2; // морда к сопернику
-    // основание шире остальных (радиус 0.44 против 0.38)
-    return [mesh(lathe([[0, 0], [0.44, 0], [0.46, 0.07], [0.4, 0.14], [0.3, 0.2], [0, 0.2]])), head];
+    // морда к сопернику (белые к -z, чёрные к +z) и чуть вбок: игрок видит профиль, а не плоский затылок
+    const turn = (color === 'w' ? Math.PI / 2 : -Math.PI / 2) + 0.45;
+    return { body: [lathe([...BASE, [0.28, 0.21], [0.26, 0.25], [0, 0.25]]), knightHead().rotateY(turn)] };
   },
-  p: () => [
-    // основание уже общего (радиус 0.31 против 0.36)
-    mesh(lathe([[0, 0], [0.31, 0], [0.33, 0.05], [0.29, 0.1], [0.21, 0.16], [0.14, 0.3], [0.11, 0.5], [0.2, 0.56], [0.12, 0.6]])),
-    mesh(new THREE.SphereGeometry(0.17, 8, 6), 0, 0.68, 0),
-  ],
-  r: () => {
-    // тело с площадкой наверху и кольцо зубцов по краю: между зубцами видны проёмы
-    // площадка выше, зубцы ниже: общая высота прежняя (1.06)
-    const parts = [mesh(lathe([...BASE, [0.22, 0.3], [0.2, 0.8], [0.3, 0.86], [0.3, 0.94], [0, 0.94]]))];
-    const merlon = new THREE.BoxGeometry(0.15, 0.12, 0.08);
-    for (let i = 0; i < 6; i++) {
-      const a = (i * Math.PI) / 3;
-      const m = mesh(merlon, Math.cos(a) * 0.25, 1.0, Math.sin(a) * 0.25);
-      m.rotation.y = -(a + Math.PI / 2); // длинной стороной вдоль окружности
-      parts.push(m);
-    }
-    return parts;
-  },
-  b: () => [
-    mesh(lathe([...BASE, [0.16, 0.3], [0.12, 0.6], [0.24, 0.75], [0.2, 0.95], [0.1, 1.1], [0, 1.12]])),
-    mesh(new THREE.OctahedronGeometry(0.08), 0, 1.17, 0),
-  ],
-  q: () => [
-    mesh(lathe([...BASE, [0.2, 0.3], [0.13, 0.8], [0.3, 1.0], [0.26, 1.15], [0.1, 1.2], [0, 1.2]])),
-    mesh(new THREE.OctahedronGeometry(0.13), 0, 1.32, 0),
-  ],
-  k: () => [
-    mesh(lathe([...BASE, [0.2, 0.3], [0.13, 0.9], [0.3, 1.1], [0.26, 1.28], [0.1, 1.32], [0, 1.32]])),
-    mesh(new THREE.BoxGeometry(0.1, 0.34, 0.1), 0, 1.5, 0),
-    mesh(new THREE.BoxGeometry(0.28, 0.1, 0.1), 0, 1.52, 0),
-  ],
+  b: () => ({
+    body: [
+      // каплевидная голова (митра) на воротничке и шарик наверху
+      lathe([
+        ...BASE, [0.25, 0.21], [0.17, 0.3], [0.12, 0.6], [0.11, 0.66], [0.21, 0.69], [0.22, 0.73], [0.14, 0.75], [0.12, 0.78],
+        [0.15, 0.82], [0.18, 0.88], [0.185, 0.94], [0.17, 1.0], [0.13, 1.05], [0.07, 1.09], [0, 1.1],
+      ]),
+      sphere(0.055, 0, 1.15),
+    ],
+    // дно паза: диск в плоскости прорези, меньше головы. Сквозь щель видна стенка того же цвета, а не фон.
+    detail: [
+      new THREE.CylinderGeometry(0.13, 0.13, 0.04, 32)
+        .rotateZ(Math.atan2(-0.565, 0.825) + Math.PI / 2) // ось диска по нормали прорези (0.825, -0.565)
+        .translate(0.008, 0.924, 0),
+    ],
+  }),
+  q: () => ({
+    body: [
+      lathe([
+        ...BASE, [0.26, 0.21], [0.18, 0.3], [0.13, 0.78], [0.12, 0.84], [0.23, 0.86], [0.24, 0.9], [0.15, 0.92], [0.14, 0.95],
+        [0.18, 1.05], [0.24, 1.16], [0.26, 1.19], [0.21, 1.2], [0.16, 1.15], [0, 1.15],
+      ]),
+      // корона: восемь шипов с шариками по кругу, большой шар в центре и маленький над ним
+      ...around(8, 0.225, 1.235, () => new THREE.ConeGeometry(0.035, 0.08, 12)),
+      ...around(8, 0.225, 1.29, () => new THREE.SphereGeometry(0.038, 12, 8)),
+      sphere(0.1, 0, 1.24),
+      sphere(0.045, 0, 1.36),
+    ],
+  }),
+  k: () => ({
+    body: [
+      lathe([
+        ...BASE, [0.27, 0.21], [0.19, 0.3], [0.14, 0.88], [0.13, 0.94], [0.24, 0.96], [0.25, 1.0], [0.16, 1.02], [0.15, 1.05],
+        [0.2, 1.13], [0.25, 1.2], [0.25, 1.24], [0.16, 1.26], [0.1, 1.3], [0, 1.31], // плоская корона с невысоким куполом
+      ]),
+      // объёмный крест: перекладины по x и по z, сверху виден как «+»
+      at(new THREE.BoxGeometry(0.07, 0.26, 0.07), 0, 1.43),
+      at(new THREE.BoxGeometry(0.21, 0.07, 0.07), 0, 1.46),
+      at(new THREE.BoxGeometry(0.07, 0.07, 0.21), 0, 1.46),
+    ],
+  }),
 };
 
-function mesh(geo: THREE.BufferGeometry, x = 0, y = 0, z = 0): THREE.Mesh {
-  const m = new THREE.Mesh(geo);
-  m.position.set(x, y, z);
-  return m;
+/** Детали в одну геометрию: одна фигура — один-два меша. */
+const merge = (parts: THREE.BufferGeometry[]) => mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)))!;
+
+/**
+ * Сквозная косая прорезь в голове слона: точки внутри тонкого слоя не рисуются, в глубине щели дно паза того же цвета (detail слона).
+ * Слой задан в координатах фигуры: идёт от правого верхнего края головы вниз чуть дальше оси.
+ */
+for (const m of Object.values(bishopMaterials)) {
+  m.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('void main() {', 'varying vec3 vSlit;\nvoid main() {')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvSlit = position / vec3(${FOOTPRINT}, 1.0, ${FOOTPRINT});`); // в координатах профиля, до сжатия
+    shader.fragmentShader = shader.fragmentShader.replace(
+      'void main() {',
+      `varying vec3 vSlit;
+      void main() {
+        vec2 p = vSlit.xy - vec2(0.04, 0.97);
+        if (abs(dot(p, vec2(0.825, -0.565))) < 0.016 && dot(p, vec2(0.565, 0.825)) > -0.12 && vSlit.y > 0.8) discard;`,
+    );
+  };
+}
+
+// Геометрия общая для одинаковых фигур (у коня своя на цвет: морда к сопернику), поэтому её не освобождаем.
+const cache = new Map<string, { body: THREE.BufferGeometry; detail?: THREE.BufferGeometry }>();
+function shape(type: PieceType, color: PieceColor) {
+  const key = type === 'n' ? type + color : type;
+  let g = cache.get(key);
+  if (!g) {
+    const { body, detail } = builders[type](color);
+    g = { body: merge(body).scale(FOOTPRINT, 1, FOOTPRINT), detail: detail && merge(detail).scale(FOOTPRINT, 1, FOOTPRINT) };
+    cache.set(key, g);
+  }
+  return g;
 }
 
 /** Одна фигура: Group с именем-клеткой и userData {type, color}. */
 export function createPiece(type: PieceType, color: PieceColor, square: string): THREE.Group {
   const piece = new THREE.Group();
-  for (const part of builders[type](color)) {
-    part.material = pieceMaterials[color];
-    part.castShadow = true;
-    piece.add(part);
+  const g = shape(type, color);
+  const body = new THREE.Mesh(g.body, (type === 'b' ? bishopMaterials : pieceMaterials)[color]);
+  body.castShadow = true;
+  piece.add(body);
+  if (g.detail) {
+    const detail = new THREE.Mesh(g.detail, pieceMaterials[color]);
+    detail.castShadow = true;
+    piece.add(detail);
   }
   const { x, z } = squareToPosition(square);
   piece.position.set(x, BOARD_TOP, z);
@@ -109,8 +171,15 @@ export function resetPieces(root: THREE.Group, fen: string): void {
 
 const pieceAt = (root: THREE.Group, square: string) => root.children.find((c) => c.name === square);
 
-const LIFT = 0.15; // фигура слегка приподнимается при скольжении
+const MOVE_SECONDS = 0.3; // подъём, полёт по дуге, опускание
+const LIFT = 0.25; // высота дуги на коротком ходу; на длинном выше (ARC_PER_SQUARE)
+const ARC_PER_SQUARE = 0.06;
 const KNIGHT_LIFT = 0.7; // конь перепрыгивает
+const FLY_SECONDS = 0.5; // взятая фигура летит в лоток
+const FLY_LIFT = 1.4;
+
+/** Куда положить взятую фигуру: ячейка лотка (tray.ts). null — лотка нет, фигура растворяется на месте. */
+export type Drop = (type: PieceType, color: PieceColor) => { position: THREE.Vector3; scale: number; release: () => void } | null;
 
 /** Что нужно знать сцене о ходе; структурно совместимо с MoveResult из game/, но без импорта. */
 export interface MoveAnim {
@@ -121,23 +190,45 @@ export interface MoveAnim {
   promotion?: PieceType;
 }
 
+/** Временные прозрачные копии материалов: взятая фигура растворяется, не задевая общие материалы остальных фигур. */
+function fadeable(piece: THREE.Object3D): THREE.Material[] {
+  const copies: THREE.Material[] = [];
+  piece.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const src = o.material as THREE.Material;
+    const copy = src.clone();
+    copy.onBeforeCompile = src.onBeforeCompile; // прорезь слона: clone() шейдерную вставку не копирует
+    copy.transparent = true;
+    o.material = copy;
+    o.castShadow = false;
+    copies.push(copy);
+  });
+  return copies;
+}
+
 /**
- * Ход одним твином: фигура (и ладья при рокировке) скользит, снятая фигура сжимается во второй половине.
+ * Ход: фигура (и ладья при рокировке) поднимается, летит по дуге и опускается; взятая фигура улетает в лоток
+ * (или растворяется, если лотка нет).
  * Имена-клетки обновляются в конце: пока фигура в пути, `to` ещё занята снятой фигурой.
  */
-export async function animateMove(root: THREE.Group, animator: Animator, m: MoveAnim): Promise<void> {
+export async function animateMove(root: THREE.Group, animator: Animator, m: MoveAnim, drop?: Drop): Promise<void> {
   const leg = (from: string, to: string) => {
     const piece = pieceAt(root, from);
-    return piece && { piece, to, start: piece.position.clone(), end: squareToPosition(to), lift: piece.userData.type === 'n' ? KNIGHT_LIFT : LIFT };
+    if (!piece) return null;
+    const start = piece.position.clone();
+    const end = squareToPosition(to);
+    const squares = Math.hypot(end.x - start.x, end.z - start.z) / SQUARE_SIZE;
+    const lift = piece.userData.type === 'n' ? KNIGHT_LIFT : LIFT + ARC_PER_SQUARE * squares;
+    return { piece, to, start, end, lift };
   };
   const legs = [leg(m.from, m.to), m.rook && leg(m.rook.from, m.rook.to)].filter((l) => !!l);
-  const main = legs[0];
-  if (!main) return;
-  const captured = m.captured && pieceAt(root, m.captured.square);
+  if (!legs.length) return;
+  const captured = m.captured ? pieceAt(root, m.captured.square) : undefined;
+  if (captured) captured.name = ''; // больше не занимает клетку: ходящая фигура переименуется без путаницы
+  const target = captured && drop?.(captured.userData.type, captured.userData.color);
+  const fading = captured && !target ? fadeable(captured) : [];
 
-  const dist = Math.hypot(main.end.x - main.start.x, main.end.z - main.start.z);
-  const seconds = Math.min(0.25, Math.max(0.1, 0.08 + 0.035 * dist));
-  await animator.run(seconds, (k) => {
+  const move = animator.run(MOVE_SECONDS, (k) => {
     for (const l of legs) {
       l.piece.position.set(
         l.start.x + (l.end.x - l.start.x) * k,
@@ -145,10 +236,25 @@ export async function animateMove(root: THREE.Group, animator: Animator, m: Move
         l.start.z + (l.end.z - l.start.z) * k,
       );
     }
-    if (captured) captured.scale.setScalar(Math.max(0.001, 1 - Math.max(0, (k - 0.5) * 2)));
+    for (const mat of fading) mat.opacity = 1 - k;
   });
+  // взятая фигура взлетает, пока ходящая к ней летит, и опускается в свою ячейку лотка, уменьшаясь
+  const flight =
+    captured && target
+      ? (() => {
+          const from = captured.position.clone();
+          return animator.run(FLY_SECONDS, (k) => {
+            captured.position.lerpVectors(from, target.position, k);
+            captured.position.y += Math.sin(Math.PI * k) * FLY_LIFT;
+            captured.scale.setScalar(1 + (target.scale - 1) * k);
+          });
+        })()
+      : null;
+  await Promise.all([move, flight]);
 
-  if (m.captured) removePiece(root, m.captured.square); // до переименования: иначе два «to»
+  if (captured) root.remove(captured); // геометрия и материалы общие; в лотке уже стоит такая же фигурка
+  target?.release();
+  for (const mat of fading) mat.dispose();
   for (const l of legs) l.piece.name = l.to;
   if (m.promotion) promotePiece(root, m.to, m.promotion);
 }
@@ -156,8 +262,7 @@ export async function animateMove(root: THREE.Group, animator: Animator, m: Move
 function removePiece(root: THREE.Group, square: string): void {
   const piece = pieceAt(root, square);
   if (!piece) return;
-  root.remove(piece);
-  piece.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose()); // материалы общие, не трогаем
+  root.remove(piece); // геометрия и материалы общие, освобождать нечего
 }
 
 function promotePiece(root: THREE.Group, square: string, type: PieceType): void {

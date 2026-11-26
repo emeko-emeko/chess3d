@@ -8,9 +8,12 @@ export function createViewBar(onSelect: (id: ViewId) => void) {
   bar.setAttribute('role', 'toolbar');
   bar.setAttribute('aria-label', 'Вид камеры');
 
+  const buttons = new Map<ViewId, HTMLButtonElement>();
   for (const v of VIEWS) {
     const btn = document.createElement('button');
     btn.type = 'button';
+    btn.setAttribute('aria-pressed', 'false');
+    buttons.set(v.id, btn);
     btn.title = `${v.label} (клавиша ${v.key})`;
     const kbd = document.createElement('kbd');
     kbd.textContent = v.key;
@@ -32,4 +35,11 @@ export function createViewBar(onSelect: (id: ViewId) => void) {
     const v = VIEWS.find((x) => e.code === `Digit${x.key}` || e.code === `Numpad${x.key}`);
     if (v) onSelect(v.id);
   });
+
+  return {
+    /** Подсвечивает кнопку активного вида; null — ни одной (камеру повернули вручную). */
+    setActive(id: ViewId | null) {
+      for (const [vid, btn] of buttons) btn.setAttribute('aria-pressed', String(vid === id));
+    },
+  };
 }

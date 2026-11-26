@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "chess.js": "^1.4.0",
+    "n8ao": "^1.10.3",
     "partyserver": "^0.5.10",
     "three": "^0.187.0"
   },

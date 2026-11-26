@@ -6,6 +6,15 @@ export type Theme = (typeof THEMES)[number];
 /** Набор материалов доски и фигур; параметры лежат в `scene/styles.ts`. */
 export const STYLE_IDS = ['classic', 'wood', 'marble'] as const;
 export type StyleId = (typeof STYLE_IDS)[number];
+/** Набор звуков ходов; сами звуки лежат в `audio/sounds.ts`. */
+export const SOUND_SET_IDS = ['wood', 'soft'] as const;
+export type SoundSetId = (typeof SOUND_SET_IDS)[number];
+/** Фон-сцена вокруг доски; сами сцены лежат в `src/scenes/`. */
+export const SCENE_IDS = ['none', 'living-room', 'tournament', 'space'] as const;
+export type SceneId = (typeof SCENE_IDS)[number];
+
+/** Системная настройка «уменьшить движение»: тогда анимации фона по умолчанию выключены. */
+const reducedMotion = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export interface Settings {
   mode: 'pvp' | 'cpu';
@@ -16,12 +25,21 @@ export interface Settings {
   /** Индекс в LEVELS. */
   level: number;
   sound: boolean;
+  soundSet: SoundSetId;
   theme: Theme;
   style: StyleId;
+  /** Подписи координат на рамке. */
+  coords: boolean;
+  /** Вдвоём: камера после хода поворачивается к стороне, которая ходит. */
+  autoRotate: boolean;
+  scene: SceneId;
+  /** Живые детали фона (звёзды, листья, пар). */
+  bgAnim: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  mode: 'pvp', side: 'w', human: 'w', level: DEFAULT_LEVEL, sound: true, theme: 'dark', style: 'classic',
+  mode: 'pvp', side: 'w', human: 'w', level: DEFAULT_LEVEL, sound: true, soundSet: 'wood', theme: 'dark', style: 'classic',
+  coords: true, autoRotate: false, scene: 'none', bgAnim: !reducedMotion(),
 };
 
 const KEY = 'chess3d.settings';
@@ -52,8 +70,13 @@ export function loadSettings(store: Store | null = defaultStore()): Settings {
       human: isColor(raw?.human) ? raw.human : resolveHuman(side),
       level: Number.isInteger(level) && level! >= 0 && level! < LEVELS.length ? level! : DEFAULT_LEVEL,
       sound: raw?.sound !== false, // по умолчанию звук включён
+      soundSet: SOUND_SET_IDS.find((id) => id === raw?.soundSet) ?? DEFAULT_SETTINGS.soundSet,
       theme: THEMES.find((t) => t === raw?.theme) ?? DEFAULT_SETTINGS.theme,
       style: STYLE_IDS.find((s) => s === raw?.style) ?? DEFAULT_SETTINGS.style,
+      coords: raw?.coords !== false,
+      autoRotate: raw?.autoRotate === true,
+      scene: SCENE_IDS.find((id) => id === raw?.scene) ?? DEFAULT_SETTINGS.scene,
+      bgAnim: typeof raw?.bgAnim === 'boolean' ? raw.bgAnim : DEFAULT_SETTINGS.bgAnim,
     };
   } catch {
     return { ...DEFAULT_SETTINGS };

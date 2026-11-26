@@ -18,7 +18,10 @@ describe('resolveHuman', () => {
 describe('настройки', () => {
   it('сохраняются и читаются обратно', () => {
     const store = fakeStore();
-    const s = { mode: 'cpu', side: 'random', human: 'b', level: 3, sound: false, theme: 'light', style: 'marble' } as const;
+    const s = {
+      mode: 'cpu', side: 'random', human: 'b', level: 3, sound: false, soundSet: 'soft', theme: 'light', style: 'marble',
+      coords: false, autoRotate: true, scene: 'space', bgAnim: false,
+    } as const;
     saveSettings(s, store);
     expect(loadSettings(store)).toEqual(s);
   });
@@ -38,8 +41,13 @@ describe('настройки', () => {
   });
 
   it('неизвестные тема и стиль заменяются значением по умолчанию', () => {
-    const s = loadSettings(fakeStore('{"theme":"neon","style":"gold","sound":"no"}'));
-    expect(s).toMatchObject({ theme: 'dark', style: 'classic', sound: true });
+    const s = loadSettings(fakeStore('{"theme":"neon","style":"gold","sound":"no","soundSet":"bells"}'));
+    expect(s).toMatchObject({ theme: 'dark', style: 'classic', sound: true, soundSet: 'wood' });
+  });
+
+  it('неизвестная сцена и неверные флаги → по умолчанию', () => {
+    const s = loadSettings(fakeStore('{"scene":"mars","coords":"no","autoRotate":1,"bgAnim":"yes"}'));
+    expect(s).toMatchObject({ scene: 'none', coords: true, autoRotate: false, bgAnim: DEFAULT_SETTINGS.bgAnim });
   });
 
   it('недоступное хранилище не бросает', () => {

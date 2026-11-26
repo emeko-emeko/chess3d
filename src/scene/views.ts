@@ -41,12 +41,14 @@ export interface View {
   /** Угол от вертикали: 0 — строго сверху. */
   polar: number;
   distance: number;
+  /** Множитель угла обзора: меньше 1 — почти без перспективы (сверху высокие фигуры не «вылезают» из клеток). */
+  fovScale?: number;
 }
 
 export const VIEWS: readonly View[] = [
   { id: 'white', label: 'За белых', key: '1', azimuth: 0, polar: DEFAULT_POLAR, distance: 15.5 },
   { id: 'black', label: 'За чёрных', key: '2', azimuth: Math.PI, polar: DEFAULT_POLAR, distance: 15.5 },
-  { id: 'top', label: 'Сверху', key: '3', azimuth: 0, polar: LIMITS.minPolar, distance: 15 },
+  { id: 'top', label: 'Сверху', key: '3', azimuth: 0, polar: LIMITS.minPolar, distance: 15, fovScale: 0.4 },
   { id: 'left', label: 'Слева', key: '4', azimuth: -Math.PI / 2, polar: 1.15, distance: 15 },
   { id: 'right', label: 'Справа', key: '5', azimuth: Math.PI / 2, polar: 1.15, distance: 15 },
 ];

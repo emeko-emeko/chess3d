@@ -11,7 +11,20 @@ import {
   type ViewId,
 } from './views';
 
-const FLY_SECONDS = 0.25;
+const FLY_SECONDS = 0.6;
+// Что должно влезть в кадр: рамка доски (board.ts, 4.5 с фаской) и ряды взятых фигур на столе вдоль длинных сторон
+// (лотки tray.ts, до z ≈ 5.95), от стола до верха короля.
+const FIT_CORNERS = [-1, 1].flatMap((sx) =>
+  [-1, 1].flatMap((sz) => [-0.3, 1.7].map((y) => new THREE.Vector3(sx * 4.55, y, sz * 5.95))),
+);
+
+/** Свободная от интерфейса часть кадра в координатах NDC (−1…1); доска вписывается в неё. */
+export interface FitBox {
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+}
 const ZOOM_SPEED = 0.0015; // на пиксель колеса; обычный щелчок (~100 px) даёт около 16%
 const ZOOM_SMOOTH = 12; // 1/с: чем больше, тем быстрее камера догоняет цель зума
 const DOUBLE_TAP_MS = 300;
@@ -34,14 +47,74 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, dom: HTMLElemen
   controls.target.set(0, 0, 0);
   dom.addEventListener('contextmenu', (e) => e.preventDefault());
 
-  let fly: { from: THREE.Spherical; to: THREE.Spherical; fromTarget: THREE.Vector3; t: number } | null = null;
+  let box: FitBox = { x0: -0.94, x1: 0.94, y0: -0.84, y1: 0.84 };
+  let fly: { from: THREE.Spherical; to: THREE.Spherical; fromTarget: THREE.Vector3; t: number; fromFov: number; toFov: number } | null = null;
+  // Угол обзора: базовый задаёт scene.ts по форме окна, ракурс умножает его на fovScale.
+  let baseFov = camera.fov;
+  let fovScale = 1;
+  const applyFov = (scale: number) => {
+    fovScale = scale;
+    camera.fov = baseFov * scale;
+    camera.updateProjectionMatrix();
+  };
   let zoomGoal: number | null = null; // целевая дистанция от прокрутки колеса
 
+  const probe = new THREE.PerspectiveCamera();
+  const p = new THREE.Vector3();
+  /** Наименьшее расстояние до центра доски, при котором вся доска видна под углами phi/theta (бинарный поиск). */
+  function fitDistance(phi: number, theta: number, scale = fovScale): number {
+    probe.copy(camera);
+    probe.fov = baseFov * scale;
+    probe.updateProjectionMatrix();
+    let lo = 3;
+    let hi = 80;
+    for (let i = 0; i < 24; i++) {
+      const d = (lo + hi) / 2;
+      probe.position.setFromSphericalCoords(d, phi, theta);
+      probe.lookAt(ORIGIN);
+      probe.updateMatrixWorld();
+      const fits = FIT_CORNERS.every((c) => {
+        p.copy(c).project(probe);
+        return p.z < 1 && p.x >= box.x0 && p.x <= box.x1 && p.y >= box.y0 && p.y <= box.y1;
+      });
+      if (fits) hi = d;
+      else lo = d;
+    }
+    controls.maxDistance = Math.max(LIMITS.maxDistance, hi * 1.25); // узкий экран: дать отъехать дальше вписанного
+    return hi;
+  }
+
+  /** Вписывает доску в кадр, не меняя угол обзора (после ресайза окна). */
+  function fit() {
+    if (fly) {
+      fly.to.radius = fitDistance(fly.to.phi, fly.to.theta, fly.toFov);
+      return;
+    }
+    zoomGoal = null;
+    const s = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
+    s.radius = fitDistance(s.phi, s.theta);
+    camera.position.setFromSpherical(s).add(controls.target);
+    controls.update();
+  }
+
+  // Текущий быстрый вид для подсветки кнопки; ручное вращение или сдвиг камеры его сбрасывает.
+  let current: ViewId | null = null;
+  let onView: (id: ViewId | null) => void = () => {};
+  const announce = (id: ViewId | null) => {
+    current = id;
+    onView(id);
+  };
+  controls.addEventListener('start', () => announce(null));
+
   function setView(id: ViewId, animate = true) {
+    announce(id);
     const v = getView(id);
     const to = new THREE.Spherical().setFromVector3(viewPosition(v));
+    const toFov = v.fovScale ?? 1;
+    to.radius = fitDistance(to.phi, to.theta, toFov);
     zoomGoal = null;
     if (!animate) {
+      applyFov(toFov);
       controls.target.set(0, 0, 0);
       camera.position.setFromSpherical(to);
       camera.lookAt(0, 0, 0);
@@ -53,7 +126,7 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, dom: HTMLElemen
     // кратчайший путь по азимуту
     const d = ((((to.theta - from.theta) % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI)) - Math.PI;
     to.theta = from.theta + d;
-    fly = { from, to, fromTarget, t: 0 };
+    fly = { from, to, fromTarget, t: 0, fromFov: fovScale, toFov };
     controls.enabled = false; // во время перехода ввод заблокирован
   }
 
@@ -70,6 +143,7 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, dom: HTMLElemen
         from.theta + (to.theta - from.theta) * k,
       );
       controls.target.lerpVectors(fly.fromTarget, ORIGIN, k);
+      applyFov(fly.fromFov + (fly.toFov - fly.fromFov) * k);
       camera.position.setFromSpherical(s).add(controls.target);
       camera.lookAt(controls.target);
       if (fly.t >= 1) {
@@ -111,7 +185,7 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, dom: HTMLElemen
       if (fly) return;
       const base = zoomGoal ?? camera.position.distanceTo(controls.target);
       const goal = base * Math.exp(normalizeWheel(e, window.innerHeight) * ZOOM_SPEED);
-      zoomGoal = THREE.MathUtils.clamp(goal, LIMITS.minDistance, LIMITS.maxDistance);
+      zoomGoal = THREE.MathUtils.clamp(goal, LIMITS.minDistance, controls.maxDistance);
     },
     { capture: true, passive: false },
   );
@@ -135,5 +209,19 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, dom: HTMLElemen
   });
 
   setView(DEFAULT_VIEW, false);
-  return { controls, setView, update };
+  /** Подписка на смену быстрого вида (null — камеру повернули вручную); сразу сообщает текущий. */
+  function watchView(fn: (id: ViewId | null) => void) {
+    onView = fn;
+    fn(current);
+  }
+
+  /** Новая свободная область (панель и кнопки поменяли размер) и вписывание в неё. */
+  function setBox(next: FitBox) {
+    baseFov = camera.fov; // scene.ts только что выставил угол по форме окна
+    applyFov(fovScale);
+    box = next;
+    fit();
+  }
+
+  return { controls, setView, update, fit, setBox, watchView };
 }

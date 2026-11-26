@@ -15,8 +15,8 @@
   max-width: calc(100vw - 32px);
   padding: 16px;
   background: var(--ui-bg-strong);
-  border: 1px solid var(--ui-border);
-  border-radius: 12px;
+  border-radius: 16px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
 }
 
 .promo-box button {
@@ -27,11 +27,11 @@
   min-width: 72px;
   min-height: 72px;
   padding: 8px 10px;
-  font: 600 14px/1 var(--ui-font);
+  font: 500 14px/1 var(--ui-font);
   color: var(--ui-text);
-  background: var(--ui-btn);
-  border: 1px solid var(--ui-border);
-  border-radius: 8px;
+  background: var(--ui-raised);
+  border: 0;
+  border-radius: 10px;
   cursor: pointer;
 }
 

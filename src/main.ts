@@ -5,6 +5,7 @@ import { applyTheme, BACKGROUND } from './ui/theme';
 import { createStockfish, type Engine } from './ai/engine';
 import { LEVELS } from './ai/levels';
 import { createGame, type Color } from './game/game';
+import { createClock } from './game/clock';
 import { loadSettings, resolveHuman, saveSettings, type Settings } from './game/settings';
 import { persist, restore } from './game/storage';
 import { createController } from './input/controller';
@@ -16,11 +17,19 @@ import { createSetup } from './ui/setup';
 import { createShowcase } from './ui/showcase';
 import { createViewBar } from './ui/views';
 import { connectRoom, newRoomId, roomIdFromUrl, type RoomState } from './net/room';
+import { createBackdrops } from './scenes';
 
-const { rig, camera, renderer, pieces, highlights, animator, tray, finale, wake, setBackground } = createScene(document.body);
-createViewBar((id) => rig.setView(id));
+const { scene, rig, camera, renderer, pieces, highlights, animator, tray, finale, wake, setBackground, avoid, onFrame, labels, roomEnvironment, plainBackground } =
+  createScene(document.body);
+rig.watchView(createViewBar((id) => rig.setView(id)).setActive);
 const game = createGame();
 const settings = loadSettings();
+const backdrops = createBackdrops({
+  renderer, scene, wake, roomEnvironment, plainBackground,
+  ctx: { clock: () => clock.read(), moves: () => game.history(), wake },
+});
+onFrame(backdrops.update);
+void backdrops.set(settings.scene, false);
 const sounds = createSounds();
 
 // Онлайн: адрес `?room=...`. Место и состояние приходят с сервера, локальная партия их повторяет.
@@ -37,10 +46,12 @@ function applyLook() {
   applyTheme(settings.theme);
   setBackground(BACKGROUND[settings.theme]);
   applyStyle(settings.style);
+  labels.visible = settings.coords;
+  backdrops.setAnimated(settings.bgAnim);
   wake();
 }
 applyLook();
-const playSound = (kind: SoundKind) => settings.sound && sounds.play(kind);
+const playSound = (kind: SoundKind) => settings.sound && sounds.play(kind, settings.soundSet);
 const overlay = createFinaleOverlay();
 let finaleToken = 0; // растёт при отмене и новой партии: отложенные эффекты прошлого финала не сработают
 
@@ -112,6 +123,8 @@ function applySettings(patch: Partial<Settings>) {
   Object.assign(settings, patch);
   if (patch.side) settings.human = resolveHuman(patch.side); // «случайно» бросает жребий сразу
   saveSettings(settings);
+  if (patch.soundSet) playSound('move'); // сразу дать послушать выбранный набор
+  if (patch.scene) void backdrops.set(patch.scene);
   setup.set(settings);
   applyLook();
   if (!('mode' in patch || 'side' in patch || 'level' in patch)) return; // звук и оформление партию не трогают
@@ -121,15 +134,34 @@ function applySettings(patch: Partial<Settings>) {
   void think();
 }
 
-/** Сдача доступна любому игроку в любой момент: вдвоём две кнопки, против компьютера одна. */
+/** Кто может сдаться: онлайн и против компьютера — человек в любой момент, вдвоём — сторона, которая ходит. */
 const resignLabels = (): Partial<Record<Color, string>> =>
   online
     ? seat ? { [seat]: 'Сдаться' } : {}
-    : vsCpu() ? { [settings.human]: 'Сдаться' } : { w: 'Сдаются белые', b: 'Сдаются чёрные' };
+    : vsCpu() ? { [settings.human]: 'Сдаться' } : { [game.turn()]: game.turn() === 'w' ? 'Белые сдаются' : 'Чёрные сдаются' };
+
+/** Подписи игроков в карточках: «Вы» и соперник, вдвоём — цвета. */
+const playerNames = (): Record<Color, string> => {
+  const me = online ? seat : vsCpu() ? settings.human : null;
+  if (!me) return { w: 'Белые', b: 'Чёрные' };
+  const other = online ? 'Соперник' : `Компьютер · ${LEVELS[settings.level].name}`;
+  return me === 'w' ? { w: 'Вы', b: other } : { w: other, b: 'Вы' };
+};
+
+const clock = createClock();
+const tickClock = () => panel.clock(clock.read());
+setInterval(tickClock, 1000);
 
 const showState = () => {
   const captured = game.captured();
-  panel.update({ moves: game.history(), captured, outcome: game.outcome(), resign: resignLabels() });
+  const moves = game.history();
+  if (!moves.length) clock.reset(); // новая партия (своя или с сервера)
+  clock.run(game.outcome().over ? null : game.turn());
+  panel.update({
+    moves, captured, outcome: game.outcome(), turn: game.turn(), resign: resignLabels(), names: playerNames(),
+    bottom: (online ? seat : vsCpu() ? settings.human : null) ?? 'w',
+  });
+  tickClock();
   if (tray.set(captured)) wake();
   if (!game.outcome().over) {
     finaleToken++; // партия идёт (новая или после отмены): убираем осколки, конфетти и надпись
@@ -198,7 +230,12 @@ async function offerDraw() {
 const controller = createController({
   dom: renderer.domElement, camera, pieces, animator, highlights, game,
   isHuman: humanTurn,
-  onSettled: () => void think(),
+  toTray: (type, color) => tray.reserve(color === 'w' ? 'b' : 'w', type), // взял противоположный цвет
+  onSettled: () => {
+    // вдвоём за одним экраном: доска поворачивается к тому, кто ходит
+    if (settings.autoRotate && !online && !vsCpu() && !game.outcome().over) rig.setView(game.turn() === 'w' ? 'white' : 'black');
+    void think();
+  },
   onMove: (m) => {
     playSound(soundKind(m));
     link?.send({ type: 'move', from: m.from, to: m.to, promotion: m.promotion });
@@ -241,6 +278,7 @@ const panel = createPanel(
   () => void offerDraw(),
 );
 
+avoid(document.querySelector('.panel')!, document.querySelector('.view-bar')!);
 setup.set(settings);
 if (restore(game)) controller.sync();
 showState();
@@ -294,7 +332,8 @@ if (online) {
 } else {
   const start = document.createElement('button');
   start.className = 'online-start';
-  start.textContent = 'Онлайн по ссылке';
+  start.innerHTML =
+    '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>Играть по ссылке';
   start.addEventListener('click', () => {
     location.href = `${location.pathname}?room=${newRoomId()}`;
   });
@@ -308,6 +347,6 @@ if (new URLSearchParams(location.search).has('showcase')) {
     mate: (kind) => finale.mate('b', kind),
     celebrate: () => finale.confetti('w'),
     show: () => overlay.show('win', 'Победа белых', 'Витрина'),
-    sound: (kind) => sounds.play(kind),
+    sound: (kind) => sounds.play(kind, settings.soundSet),
   });
 }
