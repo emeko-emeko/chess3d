@@ -16,6 +16,7 @@ import { createPanel, resultText } from './ui/panel';
 import { createSetup } from './ui/setup';
 import { createShowcase } from './ui/showcase';
 import { createViewBar } from './ui/views';
+import { createInvite } from './ui/invite';
 import { connectRoom, newRoomId, roomIdFromUrl, type RoomState } from './net/room';
 import { createBackdrops } from './scenes';
 
@@ -289,12 +290,15 @@ void think();
 const info = document.createElement('div');
 info.className = 'online';
 info.hidden = !online;
+const infoText = document.createElement('div');
+info.append(infoText);
+if (online) info.append(createInvite(location.href));
 setup.el.append(info);
 
 function renderInfo() {
   const who = seat ? `Вы играете ${seat === 'w' ? 'белыми' : 'чёрными'}` : 'Место не занято';
   const opp = lastState && seat ? (lastState.seats[seat === 'w' ? 'b' : 'w'] ? 'соперник в комнате' : 'ждём соперника') : '';
-  info.textContent = [who, opp, status].filter(Boolean).join('. ') + `. Ссылка: ${location.href}`;
+  infoText.textContent = [who, opp, status].filter(Boolean).join('. ') + '.';
 }
 
 /** Состояние от сервера: подтягиваем партию, если она отличается от локальной (свой ход приходит эхом). */
