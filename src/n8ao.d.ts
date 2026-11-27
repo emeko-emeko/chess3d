@@ -5,6 +5,7 @@ declare module 'n8ao' {
 
   export class N8AOPass extends Pass {
     constructor(scene: Scene, camera: Camera, width?: number, height?: number);
+    beautyRenderTarget: import('three').WebGLRenderTarget; // сюда пасс рисует сцену
     configuration: {
       aoRadius: number;
       distanceFalloff: number;

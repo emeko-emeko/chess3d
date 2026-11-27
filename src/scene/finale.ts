@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { Animator } from './animator';
 import type { PieceColor } from './fen';
-import { BOARD_TOP } from './squares';
+import { PIECE_BASE } from './pieces';
+import { BOARD_TOP, SQUARE_SIZE } from './squares';
 import { pieceMaterials } from './styles';
 
 export const MATE_ANIMATIONS = ['fall', 'shatter', 'grave'] as const;
@@ -14,7 +15,7 @@ export const pickMate = (rnd: () => number = Math.random): MateAnimation =>
 const GRAVITY = 14;
 const EDGE_X = 4.3; // граница разлёта осколков: рамка доски
 const EDGE_Z = 5.0; // по длинной стороне ещё полка с взятыми фигурами
-const KING_RADIUS = 0.38; // радиус основания: король падает, пока не ляжет на бок
+const KING_RADIUS = (PIECE_BASE * SQUARE_SIZE) / 2; // радиус основания: король падает, пока не ляжет на бок
 const CONFETTI_COLORS = ['#ffd479', '#ff6b6b', '#4dd0e1', '#9ccc65', '#ba68c8', '#ffffff'];
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const sign = () => (Math.random() < 0.5 ? -1 : 1);

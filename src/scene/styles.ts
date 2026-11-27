@@ -16,7 +16,7 @@ export const STYLES: Record<StyleId, Look> = {
   classic: {
     label: 'Классика',
     white: { color: 0xdccfb6, roughness: 0.5, metalness: 0, clearcoat: 0.2 }, // слоновая кость: тон темнее и лак слабее, иначе сверху верх фигуры выгорает в белый круг
-    black: { color: 0x2a2420, roughness: 0.35, metalness: 0, clearcoat: 0.6 }, // тёплый эбен
+    black: { color: 0x42362d, roughness: 0.4, metalness: 0, clearcoat: 0.6 }, // тёмно-коричневый: почти чёрные фигуры сливаются в силуэт
     light: { color: 0xdcc59a, roughness: 0.7 }, // темнее белых фигур (#dccfb6), иначе сверху они сливаются с клеткой
     dark: { color: 0x8b5a3c, roughness: 0.7 },
     frame: 0x3a2517, // тёплый тёмный орех

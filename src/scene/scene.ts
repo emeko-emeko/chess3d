@@ -15,14 +15,22 @@ import { createFinale } from './finale';
 import { createTray } from './tray';
 import { BOARD_TOP, positionToSquare } from './squares';
 
+// --- Настройки картинки (камера: views.ts, свет: lights.ts, цвета: styles.ts, фигуры: pieces.ts) ---
+const MSAA_SAMPLES = 4; // сглаживание краёв
+const MAX_PIXEL_RATIO = 2; // потолок плотности пикселей на компьютере
+const TOUCH_PIXEL_RATIO = 1.5; // на телефоне ниже: ради частоты кадров
 const IDLE_MS = 1500;
+const FOV = 38; // вертикальный угол обзора, °: меньше — камера дальше и слабее искажение перспективы
 const FIT_TAN = 0.38; // tan(половина горизонтального угла), при котором доска влезает по ширине на расстоянии вида
 const MAX_FOV = 70; // шире искажает перспективу
 const HOVER_LIFT = 0.12; // подъём фигуры под курсором
 
 export function createScene(container: HTMLElement) {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const touch = matchMedia('(pointer: coarse)').matches;
+  // плотность экрана меняется при переносе окна между мониторами, поэтому читаем её и в resize
+  const pixelRatio = () => Math.min(window.devicePixelRatio, touch ? TOUCH_PIXEL_RATIO : MAX_PIXEL_RATIO);
+  const renderer = new THREE.WebGLRenderer({ alpha: true }); // antialias холста не нужен: сглаживается буфер N8AO ниже
+  renderer.setPixelRatio(pixelRatio());
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -53,7 +61,7 @@ export function createScene(container: HTMLElement) {
   const labels = board.getObjectByName('labels')!;
   scene.add(board, highlights.group, pieces, tray.group, ...createLights());
 
-  const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 300); // небо «Космоса» и панорамы дальше 100
+  const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 300); // небо «Космоса» и панорамы дальше 100
   const rig = createCameraRig(camera, renderer.domElement);
 
   // Постобработка: мягкое затенение в углах и у оснований (N8AO), вывод цвета, лёгкая виньетка для глубины.
@@ -65,12 +73,13 @@ export function createScene(container: HTMLElement) {
     intensity: 2.2,
     gammaCorrection: false, // цвет выводит OutputPass
   });
+  // MSAA: N8AOPass сам рисует сцену в этот буфер, поэтому сглаживание включается здесь, а не на холсте.
+  ao.beautyRenderTarget.samples = MSAA_SAMPLES;
   // halfRes у n8ao 1.10 несовместим с three 0.187 (MRT-цель без textures): ошибка в каждом кадре, холст остаётся пустым.
   // Телефону дешевле иначе: меньше выборок и ниже плотность пикселей.
-  if (matchMedia('(pointer: coarse)').matches) {
+  if (touch) {
     ao.configuration.aoSamples = 8;
     ao.configuration.denoiseSamples = 4;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
   }
   composer.addPass(ao);
   composer.addPass(new OutputPass());
@@ -95,12 +104,13 @@ export function createScene(container: HTMLElement) {
   const resize = () => {
     const w = container.clientWidth;
     const h = container.clientHeight;
+    renderer.setPixelRatio(pixelRatio());
     renderer.setSize(w, h);
     composer.setPixelRatio(renderer.getPixelRatio());
     composer.setSize(w, h);
     camera.aspect = w / h;
     // вертикальный экран: расширяем угол обзора, чтобы доска помещалась по ширине
-    camera.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(FIT_TAN / camera.aspect)), 45, MAX_FOV);
+    camera.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(FIT_TAN / camera.aspect)), FOV, MAX_FOV);
     // Свободный прямоугольник: справа отрезаем панель, снизу ряд кнопок, сверху свёрнутую панель телефона.
     let left = 0, right = w, top = 0, bottom = h;
     for (const el of obstacles) {

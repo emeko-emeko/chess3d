@@ -45,11 +45,11 @@ export function createSpace({ wake }: SceneContext): Backdrop {
   return {
     hdri: null, // HDRI космоса на Poly Haven нет: небо процедурное, отражения от нейтральной «комнаты»
     background: 'own',
-    environmentIntensity: 0.35,
+    environmentIntensity: 0.5,
     // холодная белая звезда спереди-справа и мягкий бирюзовый контровой: фигуры остаются своего цвета
     light: {
-      sun: 0xe6edff, sunIntensity: 2.6, sunPosition: [6, 12, 5],
-      hemiSky: 0x8a9ccc, hemiGround: 0x0b0d16, hemiIntensity: 0.25, rim: 0x86d6ff, rimIntensity: 1.1,
+      sun: 0xe6edff, sunIntensity: 2.4, sunPosition: [6, 10, 7],
+      hemiSky: 0x8a9ccc, hemiGround: 0x2a2630, hemiIntensity: 0.45, rim: 0x86d6ff, rimIntensity: 1.1,
     },
     table: true,
     load() {
