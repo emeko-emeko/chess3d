@@ -118,7 +118,7 @@ async function think() {
 
 function applySettings(patch: Partial<Settings>) {
   if (online && ('mode' in patch || 'side' in patch || 'level' in patch)) {
-    setup.say('В онлайн-партии эти настройки недоступны');
+    setup.say('Вы в онлайн-партии: режим и сторону не сменить. Нажмите «Выйти» вверху панели');
     return setup.set(settings);
   }
   Object.assign(settings, patch);
@@ -319,6 +319,20 @@ function applyRemote(s: RoomState) {
 }
 
 if (online) {
+  // Заметная плашка вверху панели: видно, что партия онлайн, и есть выход в обычный режим
+  const banner = document.createElement('div');
+  banner.className = 'online-banner';
+  banner.innerHTML = '<span class="dot" aria-hidden="true"></span><span class="label">Онлайн-партия</span>';
+  const leave = document.createElement('button');
+  leave.type = 'button';
+  leave.textContent = 'Выйти';
+  leave.addEventListener('click', () => {
+    if (game.history().length && !game.outcome().over && !confirm('Выйти из онлайн-партии? Соперник останется в комнате.')) return;
+    location.href = location.pathname; // адрес без ?room: обычный режим
+  });
+  banner.append(leave);
+  document.querySelector('.panel .fold')!.after(banner);
+
   renderInfo();
   link = connectRoom(roomId, {
     onSeat: (s) => {

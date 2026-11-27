@@ -191,6 +191,14 @@
 .online[hidden] { display: none; }
 .online { display: flex; flex-direction: column; gap: 8px; }
 
+/* Плашка «Онлайн-партия» с выходом */
+.online-banner { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 6px 0 12px; border-radius: 10px; background: var(--ui-raised); }
+.online-banner .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ui-accent); }
+.online-banner .label { flex: 1; font: 600 15px/1 var(--ui-font); color: var(--ui-text); }
+.online-banner button { min-height: 36px; padding: 0 14px; font: 600 14px/1 var(--ui-font); color: var(--ui-text); background: transparent; border: 0; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--ui-hairline); cursor: pointer; }
+.online-banner button:hover { background: var(--ui-raised-hover); }
+.online-banner button:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+
 /* Приглашение: ссылка, копирование, QR */
 .invite { display: flex; flex-direction: column; gap: 8px; }
 .invite-row { display: flex; gap: 8px; }
