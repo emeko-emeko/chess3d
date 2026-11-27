@@ -106,6 +106,42 @@
 .primary:hover { filter: brightness(1.08); }
 .primary:focus-visible { outline: 2px solid var(--ui-text); outline-offset: 2px; }
 
+.secondary {
+  min-height: 44px;
+  font: 600 15px/1 var(--ui-font);
+  color: var(--ui-text);
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px var(--ui-accent);
+  cursor: pointer;
+}
+.secondary:hover { background: var(--ui-raised-hover); }
+.secondary:focus-visible { outline: 2px solid var(--ui-text); outline-offset: 2px; }
+
+/* Разбор: шкала оценки (светлая часть — шансы белых), текст о ходе, кнопки листания */
+.review { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 12px; background: var(--ui-raised); }
+.review p { margin: 0; }
+.eval { height: 12px; overflow: hidden; border: 1px solid var(--ui-text-3); border-radius: 7px; background: #2a2420; }
+.eval-fill { display: block; height: 100%; background: #e6dcc6; transition: width 0.2s var(--ui-ease); }
+.eval-line { display: flex; justify-content: space-between; gap: 8px; font: 500 14px/1.3 var(--ui-mono); }
+.eval-move { min-height: 40px; }
+.eval-progress { font-size: 13px; color: var(--ui-text-2); }
+.review-nav { display: flex; gap: 4px; }
+.review-nav button { flex: 1; min-width: 44px; min-height: 44px; font: 600 15px/1 var(--ui-font); color: var(--ui-text); background: var(--ui-bg-strong); border: 0; border-radius: 8px; cursor: pointer; }
+.review-nav .review-exit { flex: 2; }
+.review-nav button:hover:not(:disabled) { background: var(--ui-raised-hover); }
+.review-nav button:disabled { opacity: 0.4; cursor: default; }
+.review-nav button:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+.sheet li button { justify-self: start; min-height: 28px; padding: 0 6px; font: inherit; color: inherit; background: transparent; border: 0; border-radius: 6px; cursor: pointer; }
+.sheet li button:hover { background: var(--ui-raised-hover); }
+.sheet li button:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
+.sheet li button[aria-current] { color: var(--ui-on-accent); background: var(--ui-accent); }
+/* пометка читается по знаку ?!, ?, ??; цвет только усиливает */
+.sheet li button[data-mark='?']:not([aria-current]), .sheet li button[data-mark='??']:not([aria-current]),
+.eval-move[data-mark='?'], .eval-move[data-mark='??'] { color: var(--ui-danger); }
+.sheet li button[data-mark='?!']:not([aria-current]), .eval-move[data-mark='?!'] { color: var(--ui-accent); }
+
 /* Кнопки действий: иконка и подпись, без рамок; фон появляется при наведении */
 .actions { display: flex; gap: 4px; }
 .actions button {

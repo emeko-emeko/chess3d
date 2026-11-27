@@ -6,6 +6,10 @@ export interface TimeControl {
   inc: number;
 }
 
+/** Разрешённые варианты, "секунды+добавка"; подписи в `ui/setup.ts`. Здесь, чтобы список знал и сервер. */
+export const TIME_IDS = ['none', '60+0', '180+2', '300+0', '600+0', '900+10'] as const;
+export type TimeId = (typeof TIME_IDS)[number];
+
 /** Формат тега PGN TimeControl, "180+2" (секунды + добавка); всё прочее — без лимита. */
 export function parseTimeControl(id: string | null): TimeControl | null {
   const m = /^(\d+)\+(\d+)$/.exec(id ?? '');

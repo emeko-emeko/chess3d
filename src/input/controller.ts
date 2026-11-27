@@ -227,9 +227,18 @@ export function createController({ dom, camera, pieces, animator, highlights, ga
     return done;
   }
 
+  /** Показывает позицию из разбора (партия не меняется); вернуться к партии — `sync`. */
+  function preview(fen: string, state: Parameters<Highlights['set']>[0]) {
+    selected = null;
+    targets = [];
+    resetPieces(pieces, fen);
+    highlights.set(state);
+  }
+
   return {
     play,
     sync,
+    preview,
     /** Снимает выбор клетки и подсветку ходов (после сдачи или ничьей). */
     deselect: () => select(null),
     /** Снимает сдачу или ничью, ходы остаются; false, если снимать нечего или ввод занят. */

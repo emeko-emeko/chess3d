@@ -68,6 +68,17 @@ describe('createEngine', () => {
     expect(await second).toEqual({ from: 'a2', to: 'a3', promotion: undefined });
   });
 
+  it('analyse: полная сила, возвращает оценку и лучший ход', async () => {
+    const { w, sent } = fakeWorker();
+    const engine = createEngine(w);
+    const p = engine.analyse('FEN-2');
+    await tick();
+    expect(sent).toContain('setoption name Skill Level value 20');
+    w.answer('info depth 12 score cp -45 pv e7e5');
+    w.answer('bestmove e7e5');
+    expect(await p).toEqual({ score: -45, best: { from: 'e7', to: 'e5', promotion: undefined } });
+  });
+
   it('cancel без расчёта ничего не шлёт', async () => {
     const { w, sent } = fakeWorker();
     const engine = createEngine(w);

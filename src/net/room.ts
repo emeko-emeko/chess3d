@@ -7,6 +7,8 @@ export interface RoomState {
   seats: Record<Color, boolean>;
   over: boolean;
   drawOffer: Color | null;
+  /** Потраченное время сторон в мс на момент отправки; часы считает сервер. */
+  spent: Record<Color, number>;
 }
 
 /** Действия игрока, которые уходят на сервер. */
@@ -54,9 +56,9 @@ export const newRoomId = () => crypto.randomUUID().slice(0, 8);
 
 /**
  * Подключение к комнате с переподключением. Токен места хранится отдельно для каждой комнаты,
- * чтобы вернуться на своё место по той же ссылке.
+ * чтобы вернуться на своё место по той же ссылке. `time` — контроль времени, если комнату создаём мы.
  */
-export function connectRoom(room: string, h: Handlers) {
+export function connectRoom(room: string, time: string, h: Handlers) {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   let ws: WebSocket | null = null;
   let closed = false;
@@ -67,7 +69,7 @@ export function connectRoom(room: string, h: Handlers) {
     ws.onopen = () => {
       delay = 1000;
       h.onStatus('Подключено');
-      ws?.send(JSON.stringify({ type: 'join', token: readToken(room) ?? undefined }));
+      ws?.send(JSON.stringify({ type: 'join', token: readToken(room) ?? undefined, time }));
     };
     ws.onmessage = (e) => {
       let m: { type: string; [k: string]: unknown };
@@ -86,7 +88,7 @@ export function connectRoom(room: string, h: Handlers) {
         // Токен устарел (комната пересоздана): забываем его и садимся заново.
         if (error === 'Место не найдено') {
           writeToken(room, null);
-          ws?.send(JSON.stringify({ type: 'join' }));
+          ws?.send(JSON.stringify({ type: 'join', time }));
           return;
         }
         h.onError(error);

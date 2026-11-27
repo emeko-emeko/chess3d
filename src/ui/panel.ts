@@ -2,6 +2,7 @@ import './panel.css';
 import type { Color, Outcome } from '../game/game';
 import { formatClock, formatRemaining } from '../game/clock';
 import { materialBalance } from '../game/material';
+import { MARK_NAMES, type Mark } from '../game/review';
 
 export interface PanelState {
   moves: string[]; // SAN по порядку
@@ -16,6 +17,8 @@ export interface PanelState {
   bottom: Color;
   /** false в партии на время: отмена хода отключена. */
   canUndo: boolean;
+  /** Открытый разбор: показанный ход, пометки по ходам и переход по нажатию. */
+  review: { ply: number; marks: Array<Mark | null>; select(ply: number): void } | null;
 }
 
 const REASON = {
@@ -77,6 +80,7 @@ export function createPanel(
   setup: HTMLElement,
   onResign: (loser: Color) => void,
   onDraw: () => void,
+  onReview: () => void,
 ) {
   const el = document.createElement('aside');
   el.className = 'panel';
@@ -106,7 +110,12 @@ export function createPanel(
   again.className = 'primary';
   again.textContent = 'Новая партия';
   again.addEventListener('click', onNew);
-  result.append(summary, again);
+  const analyse = document.createElement('button');
+  analyse.type = 'button';
+  analyse.className = 'secondary';
+  analyse.textContent = 'Разбор';
+  analyse.addEventListener('click', onReview);
+  result.append(summary, again, analyse);
 
   /** Кнопка-иконка с подписью под ней. */
   const iconButton = (label: string, inner: string, onClick: () => void) => {
@@ -148,7 +157,7 @@ export function createPanel(
   let cards: Record<Color, ReturnType<typeof playerCard>> = { w: bottom, b: top };
 
   return {
-    update({ moves, captured, outcome, turn: side, resign, names, bottom: near, canUndo }: PanelState) {
+    update({ moves, captured, outcome, turn: side, resign, names, bottom: near, canUndo, review }: PanelState) {
       cards = near === 'w' ? { w: bottom, b: top } : { w: top, b: bottom };
       const running = outcome.over ? null : side;
       turn.textContent = running ? (side === 'w' ? 'Ход белых' : 'Ход чёрных') : '';
@@ -172,27 +181,58 @@ export function createPanel(
         btn.disabled = outcome.over;
       }
       draw.disabled = outcome.over;
+      /** Ячейка хода; в разборе — кнопка с пометкой, ведущая к этому ходу. */
+      const cell = (ply: number) => {
+        const san = moves[ply - 1] ?? '';
+        if (!review || !san) {
+          const s = document.createElement('span');
+          s.textContent = san;
+          return s;
+        }
+        const mark = review.marks[ply - 1];
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.dataset.ply = String(ply);
+        b.dataset.mark = mark ?? '';
+        b.textContent = san + (mark ?? '');
+        if (mark) b.title = MARK_NAMES[mark];
+        if (mark) b.setAttribute('aria-label', `${san}, ${MARK_NAMES[mark].toLowerCase()}`);
+        if (ply === review.ply) b.setAttribute('aria-current', 'step');
+        b.addEventListener('click', () => review.select(ply));
+        return b;
+      };
+      // список строится заново: фокус клавиатуры возвращаем на тот же ход
+      const focused = list.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.ply : undefined;
+      const scroll = list.scrollTop;
       list.replaceChildren(
         ...Array.from({ length: Math.ceil(moves.length / 2) }, (_, i) => {
           const li = document.createElement('li');
-          const row = [String(i + 1), moves[2 * i], moves[2 * i + 1] ?? ''].map((t) => {
-            const s = document.createElement('span');
-            s.textContent = t;
-            return s;
-          });
-          row[0].className = 'n';
-          li.append(...row);
-          if (2 * i + 2 >= moves.length) li.className = 'last';
+          const n = document.createElement('span');
+          n.className = 'n';
+          n.textContent = String(i + 1);
+          li.append(n, cell(2 * i + 1), cell(2 * i + 2));
+          if (!review && 2 * i + 2 >= moves.length) li.className = 'last';
           return li;
         }),
       );
       sheet.hidden = !moves.length;
-      list.scrollTop = list.scrollHeight;
+      if (review) {
+        list.scrollTop = scroll;
+        // прокручиваем только список: scrollIntoView увёл бы и панель
+        const current = list.querySelector('[aria-current]');
+        if (current) {
+          const c = current.getBoundingClientRect();
+          const box = list.getBoundingClientRect();
+          list.scrollTop += Math.min(0, c.top - box.top) + Math.max(0, c.bottom - box.bottom);
+        }
+        if (focused) list.querySelector<HTMLElement>(`[data-ply="${focused}"]`)?.focus({ preventScroll: true });
+      } else list.scrollTop = list.scrollHeight;
       summary.textContent = resultText(outcome);
-      result.hidden = !outcome.over;
+      result.hidden = !outcome.over || !!review;
+      analyse.hidden = !moves.length;
       // после сдачи в пустой партии кнопки нужны: undo снимает сдачу, «Новая партия» начинает заново
       fresh.disabled = moves.length === 0 && !outcome.over;
-      undo.disabled = !canUndo || fresh.disabled;
+      undo.disabled = !canUndo || !!review || fresh.disabled;
     },
     /** Время игроков: потраченное или, при `countdown`, остаток. */
     clock(ms: Record<Color, number>, countdown: boolean) {

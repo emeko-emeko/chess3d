@@ -1,8 +1,8 @@
 import { routePartykitRequest, Server, type Connection } from 'partyserver';
 import type { Color } from '../src/game/game';
-import { createRoom, type ActionMsg } from './room';
+import { createRoom, type ActionMsg, type RoomState } from './room';
 
-type ClientMsg = { type: 'join'; token?: string; color?: Color } | ActionMsg;
+type ClientMsg = { type: 'join'; token?: string; color?: Color; time?: string } | ActionMsg;
 
 interface Env {
   Main: DurableObjectNamespace<ChessRoom>;
@@ -19,6 +19,23 @@ export class ChessRoom extends Server<Env> {
   private room = createRoom();
   /** Соединение -> токен места. */
   private tokens = new Map<string, string>();
+  private flagTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** Рассылает состояние и заводит таймер на окончание времени ходящей стороны. */
+  private publish(state: RoomState) {
+    this.broadcast(JSON.stringify({ type: 'state', state }));
+    this.armFlag();
+  }
+
+  private armFlag() {
+    clearTimeout(this.flagTimer);
+    const left = this.room.timeLeft();
+    if (left === null) return;
+    this.flagTimer = setTimeout(() => {
+      if (this.room.checkFlag()) this.publish(this.room.state());
+      else this.armFlag(); // таймер сработал чуть раньше часов
+    }, left);
+  }
 
   onMessage(conn: Connection, message: string | ArrayBuffer | ArrayBufferView) {
     const fail = (error: string) => conn.send(JSON.stringify({ type: 'error', error }));
@@ -34,12 +51,12 @@ export class ChessRoom extends Server<Env> {
       if (msg.token !== undefined && (typeof msg.token !== 'string' || msg.token.length > MAX_TOKEN_LENGTH)) {
         return fail('Некорректный токен');
       }
-      const r = this.room.join(msg.color, msg.token);
+      const r = this.room.join(msg.color, msg.token, msg.time);
       if (!r.ok) return fail(r.error);
       this.tokens.set(conn.id, r.token);
       // Токен отдаём только этому соединению; остальным уходит лишь состояние без токенов.
       conn.send(JSON.stringify({ type: 'seat', seat: r.seat, token: r.token }));
-      return this.broadcast(JSON.stringify({ type: 'state', state: r.state }));
+      return this.publish(r.state);
     }
 
     const token = this.tokens.get(conn.id);
@@ -47,7 +64,7 @@ export class ChessRoom extends Server<Env> {
 
     const r = this.room.act(token, msg);
     if (!r.ok) return fail(r.error);
-    this.broadcast(JSON.stringify({ type: 'state', state: r.state }));
+    this.publish(r.state);
   }
 
   onClose(conn: Connection) {

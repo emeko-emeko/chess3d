@@ -97,3 +97,89 @@ describe('комната партии', () => {
     expect(room.act(a, { type: 'move', from: 'e2', to: 'e4' })).toEqual({ ok: false, error: 'Партия окончена' });
   });
 });
+
+describe('комната с контролем времени', () => {
+  /** Комната с подставными часами; второй игрок просит другое время. */
+  function timed(time = '180+2') {
+    let t = 0;
+    const room = createRoom(() => t);
+    const a = room.join(undefined, undefined, time);
+    const b = room.join(undefined, undefined, '60+0');
+    if (!a.ok || !b.ok) throw new Error('join failed');
+    return { room, a: a.token, b: b.token, wait: (ms: number) => (t += ms) };
+  }
+
+  it('время задаёт создатель комнаты, время второго игрока не учитывается', () => {
+    expect(timed().room.state().pgn).toContain('[TimeControl "180+2"]');
+  });
+
+  it('неизвестный контроль — партия без лимита', () => {
+    for (const time of ['999999+0', 'мусор', 'none']) {
+      const { room } = timed(time);
+      expect(room.state().pgn).not.toContain('TimeControl');
+      expect(room.timeLeft()).toBeNull();
+    }
+  });
+
+  it('до первого хода белых часы стоят', () => {
+    const { room, wait } = timed();
+    wait(600_000);
+    expect(room.state().spent).toEqual({ w: 0, b: 0 });
+    expect(room.timeLeft()).toBeNull();
+  });
+
+  it('время думающего копится, добавка идёт сделавшему ход', () => {
+    const { room, a, b, wait } = timed();
+    room.act(a, { type: 'move', from: 'e2', to: 'e4' });
+    wait(5000);
+    expect(room.state().spent).toEqual({ w: 0, b: 5000 });
+    expect(room.timeLeft()).toBe(175_000);
+    room.act(b, { type: 'move', from: 'e7', to: 'e5' });
+    expect(room.timeLeft()).toBe(182_000); // белые: 180 с и добавка за ход
+  });
+
+  it('ход после окончания времени не засчитывается, партия окончена по времени', () => {
+    const { room, a, b, wait } = timed();
+    room.act(a, { type: 'move', from: 'e2', to: 'e4' });
+    wait(180_000);
+    const r = room.act(b, { type: 'move', from: 'e7', to: 'e5' });
+    expect(r.ok && r.state.over).toBe(true);
+    expect(r.ok && r.state.pgn).toContain('[Result "1-0"]');
+    expect(r.ok && r.state.pgn).not.toContain('e5');
+    expect(r.ok && r.state.spent).toEqual({ w: 0, b: 180_000 });
+  });
+
+  it('просрочка объявляется и без действий игроков, один раз, дальше часы стоят', () => {
+    const { room, a, wait } = timed();
+    room.act(a, { type: 'move', from: 'e2', to: 'e4' });
+    wait(179_999);
+    expect(room.checkFlag()).toBe(false);
+    wait(1);
+    expect(room.checkFlag()).toBe(true);
+    expect(room.checkFlag()).toBe(false);
+    wait(60_000);
+    expect(room.state().spent.b).toBe(180_000);
+    expect(room.timeLeft()).toBeNull();
+  });
+
+  it('вернувшийся по токену получает текущее время или итог', () => {
+    const { room, a, b, wait } = timed();
+    room.act(a, { type: 'move', from: 'e2', to: 'e4' });
+    wait(10_000);
+    const back = room.join(undefined, b);
+    expect(back.ok && back.state.spent.b).toBe(10_000);
+    wait(170_000);
+    const late = room.join(undefined, b);
+    expect(late.ok && late.state.over).toBe(true);
+  });
+
+  it('сдача останавливает часы', () => {
+    const { room, a, wait } = timed();
+    room.act(a, { type: 'move', from: 'e2', to: 'e4' });
+    wait(1000);
+    room.act(a, { type: 'resign' });
+    wait(60_000);
+    expect(room.state().spent.b).toBe(1000);
+    expect(room.timeLeft()).toBeNull();
+  });
+});

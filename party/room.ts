@@ -1,3 +1,4 @@
+import { createClock, parseTimeControl, remaining, TIME_IDS } from '../src/game/clock';
 import { createGame, type Color, type PromotionType } from '../src/game/game';
 
 /** Ходы и действия игрока (вход в место — отдельно, через join). */
@@ -16,6 +17,8 @@ export interface RoomState {
   over: boolean;
   /** Сторона, предложившая ничью; null, если предложения нет. */
   drawOffer: Color | null;
+  /** Потраченное время сторон в мс на момент отправки. */
+  spent: Record<Color, number>;
 }
 
 export type RoomResult = { ok: true; state: RoomState } | { ok: false; error: string };
@@ -27,8 +30,9 @@ export type JoinResult = { ok: true; seat: Color; token: string; state: RoomStat
  * своему соединению; по нему же возвращаются на место после переподключения.
  * Правила (легальность, исход) берутся из game/, поэтому подменённый клиентом ход отклоняется.
  */
-export function createRoom() {
+export function createRoom(now: () => number = Date.now) {
   const game = createGame();
+  const clock = createClock(now);
   // Токены мест секретны: наружу уходит только занятость (см. state()).
   const tokens: Record<Color, string | null> = { w: null, b: null };
   let drawOffer: Color | null = null;
@@ -39,12 +43,38 @@ export function createRoom() {
     seats: { w: tokens.w !== null, b: tokens.b !== null },
     over: game.outcome().over,
     drawOffer,
+    spent: clock.read(),
   });
 
   const seatOf = (token: string): Color | null =>
     tokens.w === token ? 'w' : tokens.b === token ? 'b' : null;
 
-  function join(color?: Color, token?: string): JoinResult {
+  /** Часы идут у ходящей стороны с первого хода белых до конца партии. */
+  const runClock = () => clock.run(game.outcome().over || !game.history().length ? null : game.turn());
+
+  /** Мс до просрочки ходящей стороны; null — часы не идут или партия без лимита. */
+  function timeLeft(): number | null {
+    const tc = parseTimeControl(game.timeControl());
+    const plies = game.history().length;
+    if (!tc || !plies || game.outcome().over) return null;
+    return remaining(tc, clock.read(), plies)[game.turn()];
+  }
+
+  /** Объявляет просрочку, если время ходящей стороны вышло; true — партия окончена этим вызовом. */
+  function checkFlag(): boolean {
+    if (timeLeft() !== 0) return false;
+    const side = game.turn();
+    // Сервер мог проверить позже срока: потраченным считаем ровно весь запас стороны.
+    const budget = remaining(parseTimeControl(game.timeControl())!, { w: 0, b: 0 }, game.history().length);
+    clock.reset({ ...clock.read(), [side]: budget[side] });
+    game.flag(side);
+    drawOffer = null;
+    return true;
+  }
+
+  /** `time` — контроль времени из настроек вошедшего; действует только от создателя комнаты (первого). */
+  function join(color?: Color, token?: string, time?: string): JoinResult {
+    checkFlag();
     if (token) {
       const seat = seatOf(token);
       if (!seat) return { ok: false, error: 'Место не найдено' };
@@ -53,6 +83,7 @@ export function createRoom() {
     const free = (c: Color) => tokens[c] === null;
     const pick: Color | undefined = color ? (free(color) ? color : undefined) : (['w', 'b'] as Color[]).find(free);
     if (!pick) return { ok: false, error: 'Нет свободного места' };
+    if (free('w') && free('b')) game.setTimeControl(TIME_IDS.find((id) => id === time) ?? 'none');
     const fresh = crypto.randomUUID();
     tokens[pick] = fresh;
     return { ok: true, seat: pick, token: fresh, state: state() };
@@ -62,6 +93,8 @@ export function createRoom() {
     const fail = (error: string): RoomResult => ({ ok: false, error });
     const me = seatOf(token);
     if (!me) return fail('Вы не занимаете место в комнате');
+    // Действие после срока не засчитывается: всем уходит итог по времени.
+    if (checkFlag()) return { ok: true, state: state() };
     if (game.outcome().over) return fail('Партия окончена');
 
     switch (msg.type) {
@@ -70,10 +103,12 @@ export function createRoom() {
         const m = game.move(msg.from, msg.to, msg.promotion);
         if (!m) return fail('Нелегальный ход');
         drawOffer = null;
+        runClock();
         return { ok: true, state: state() };
       }
       case 'resign':
         game.resign(me);
+        runClock();
         return { ok: true, state: state() };
       case 'offerDraw':
         drawOffer = me;
@@ -82,11 +117,12 @@ export function createRoom() {
         if (!drawOffer || drawOffer === me) return fail('Нет предложения ничьи от соперника');
         game.agreeDraw();
         drawOffer = null;
+        runClock();
         return { ok: true, state: state() };
     }
   }
 
-  return { join, act };
+  return { join, act, state, timeLeft, checkFlag };
 }
 
 export type Room = ReturnType<typeof createRoom>;

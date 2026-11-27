@@ -1,4 +1,5 @@
 import { DEFAULT_LEVEL, LEVELS } from '../ai/levels';
+import { TIME_IDS, type TimeId } from './clock';
 import type { Color } from './game';
 
 export const THEMES = ['dark', 'light'] as const;
@@ -13,9 +14,7 @@ export type SoundSetId = (typeof SOUND_SET_IDS)[number];
 export const SCENE_IDS = ['none', 'living-room', 'tournament', 'space'] as const;
 export type SceneId = (typeof SCENE_IDS)[number];
 
-/** Контроль времени: "секунды+добавка" (как в PGN); подписи в `ui/setup.ts`. */
-export const TIME_IDS = ['none', '60+0', '180+2', '300+0', '600+0', '900+10'] as const;
-export type TimeId = (typeof TIME_IDS)[number];
+export { TIME_IDS, type TimeId };
 
 /** Системная настройка «уменьшить движение»: тогда анимации фона по умолчанию выключены. */
 const reducedMotion = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;

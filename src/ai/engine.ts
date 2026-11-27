@@ -21,6 +21,7 @@ export function parseBestMove(line: string): EngineMove | null {
 }
 
 const EVAL_MOVETIME = 500; // мс на оценку позиции при предложении ничьей
+const ANALYSE_MOVETIME = 300; // мс на позицию в разборе: партия из 40 ходов считается около 25 с
 
 /** "info ... score cp 35 ..." → 35; "score mate 3" → ±100000; иначе null. */
 export function parseScore(line: string): number | null {
@@ -95,6 +96,12 @@ export function createEngine(worker: WorkerLike) {
     async evaluate(fen: string): Promise<number | null> {
       const r = await search(fen, 20, EVAL_MOVETIME);
       return r?.score ?? null;
+    },
+
+    /** Оценка и лучший ход для разбора партии; null, если расчёт отменён. */
+    async analyse(fen: string): Promise<{ score: number | null; best: EngineMove | null } | null> {
+      const r = await search(fen, 20, ANALYSE_MOVETIME);
+      return r && { score: r.score, best: parseBestMove(r.line) };
     },
 
     /** Прерывает текущий расчёт: его bestMove вернёт null. */
