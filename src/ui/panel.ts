@@ -124,7 +124,20 @@ export function createPanel(
   actions.className = 'actions';
   actions.append(undo, resignW, resignB, draw, fresh);
 
-  el.append(turn, top.el, sheet, result, bottom.el, actions, setup);
+  // Телефон: панель сворачивается в одну полоску, чтобы не закрывать доску
+  const fold = document.createElement('button');
+  fold.type = 'button';
+  fold.className = 'fold';
+  fold.setAttribute('aria-expanded', 'true');
+  fold.innerHTML = '<span class="fold-grip" aria-hidden="true"></span><span class="fold-label">Свернуть меню</span>';
+  fold.addEventListener('click', () => {
+    const collapsed = el.toggleAttribute('data-collapsed');
+    document.body.toggleAttribute('data-panel-collapsed', collapsed);
+    fold.setAttribute('aria-expanded', String(!collapsed));
+    fold.querySelector('.fold-label')!.textContent = collapsed ? 'Меню' : 'Свернуть меню';
+  });
+
+  el.append(fold, turn, top.el, sheet, result, bottom.el, actions, setup);
   document.body.appendChild(el);
 
   let cards: Record<Color, ReturnType<typeof playerCard>> = { w: bottom, b: top };

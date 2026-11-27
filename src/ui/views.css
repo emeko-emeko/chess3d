@@ -56,4 +56,5 @@
 /* узкий экран: панель внизу на 40% высоты (panel.css), ряд кнопок над ней */
 @media (max-width: 899px) {
   .view-bar { bottom: calc(40dvh + 8px); }
+  body[data-panel-collapsed] .view-bar { bottom: 52px; } /* над полоской свёрнутой панели (44px) */
 }

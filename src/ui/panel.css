@@ -22,6 +22,9 @@
 .panel [hidden] { display: none !important; }
 .panel button { font-family: var(--ui-font); }
 
+/* Полоска сворачивания: только на узком экране (см. media ниже) */
+.panel .fold { display: none; }
+
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Карточка игрока: фигура, имя, время справа; под именем взятые фигуры и перевес */
@@ -202,4 +205,30 @@
   }
   .player { min-height: 48px; padding: 4px 12px; }
   .player .name { font-size: 20px; }
+
+  .panel .fold {
+    position: sticky;
+    top: -8px; /* прилипает к верху прокручиваемой панели, компенсируя её padding */
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-height: 44px;
+    margin: -8px -12px 0;
+    padding: 0 12px;
+    font: 500 14px/1 var(--ui-font);
+    color: var(--ui-text-2);
+    background: var(--ui-bg);
+    border: 0;
+    border-radius: 16px 16px 0 0;
+    cursor: pointer;
+  }
+  .fold-grip { width: 36px; height: 4px; border-radius: 2px; background: var(--ui-text-3); }
+  .panel .fold:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
+
+  /* свёрнута: остаётся одна полоска, доска получает почти весь экран */
+  .panel[data-collapsed] { height: auto; padding-bottom: 0; overflow: hidden; }
+  .panel[data-collapsed] > :not(.fold) { display: none !important; }
+  .panel[data-collapsed] .fold { margin-bottom: 0; }
 }
