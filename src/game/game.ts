@@ -40,9 +40,13 @@ export type Outcome =
   | { over: false }
   | {
       over: true;
-      reason: 'checkmate' | 'stalemate' | 'repetition' | 'insufficient' | 'fifty' | 'draw' | 'resign' | 'agreement';
+      reason:
+        | 'checkmate' | 'stalemate' | 'repetition' | 'insufficient' | 'fifty' | 'draw' | 'resign' | 'agreement'
+        | 'timeout' | 'timeout-material'; // вышло время: поражение или ничья, если сопернику нечем матовать
       winner?: Color;
     };
+
+const FORFEIT = 'time forfeit'; // значение тега PGN Termination
 
 export function createGame(fen?: string) {
   const chess = new Chess(fen);
@@ -92,9 +96,12 @@ export function createGame(fen?: string) {
     /** Результат партии. */
     outcome(): Outcome {
       // Сдача и ничья по соглашению лежат в заголовке Result: он сохраняется вместе с PGN.
-      const result = chess.getHeaders().Result;
-      if (result === '1-0' || result === '0-1') return { over: true, reason: 'resign', winner: result === '1-0' ? 'w' : 'b' };
-      if (result === '1/2-1/2') return { over: true, reason: 'agreement' };
+      const { Result: result, Termination: termination } = chess.getHeaders();
+      const timeout = termination === FORFEIT;
+      if (result === '1-0' || result === '0-1') {
+        return { over: true, reason: timeout ? 'timeout' : 'resign', winner: result === '1-0' ? 'w' : 'b' };
+      }
+      if (result === '1/2-1/2') return { over: true, reason: timeout ? 'timeout-material' : 'agreement' };
       if (!chess.isGameOver()) return { over: false };
       if (chess.isCheckmate()) return { over: true, reason: 'checkmate', winner: chess.turn() === 'w' ? 'b' : 'w' };
       if (chess.isStalemate()) return { over: true, reason: 'stalemate' };
@@ -118,12 +125,43 @@ export function createGame(fen?: string) {
       return true;
     },
 
-    /** Снимает сдачу или ничью по соглашению, ходы остаются; false, если снимать нечего. */
+    /**
+     * У `loser` вышло время; false, если партия уже окончена. Ничья, если у соперника только король
+     * или король с одним конём или слоном.
+     */
+    flag(loser: Color): boolean {
+      if (this.outcome().over) return false;
+      const foe: Color = loser === 'w' ? 'b' : 'w';
+      const army = chess.board().flat().filter((p) => p?.color === foe && p.type !== 'k');
+      const cantMate = army.length === 0 || (army.length === 1 && (army[0]!.type === 'n' || army[0]!.type === 'b'));
+      chess.setHeader('Result', cantMate ? '1/2-1/2' : foe === 'w' ? '1-0' : '0-1');
+      chess.setHeader('Termination', FORFEIT);
+      return true;
+    },
+
+    /** Снимает сдачу, ничью по соглашению или просрочку, ходы остаются; false, если снимать нечего. */
     reopen(): boolean {
       const result = chess.getHeaders().Result;
       if (!result || result === '*') return false;
       chess.removeHeader('Result');
+      chess.removeHeader('Termination');
       return true;
+    },
+
+    /** Контроль времени этой партии ("180+2"); null — без лимита. Лежит в PGN и сохраняется вместе с ней. */
+    timeControl: (): string | null => chess.getHeaders().TimeControl ?? null,
+    setTimeControl(id: string) {
+      if (/^\d+\+\d+$/.test(id)) chess.setHeader('TimeControl', id);
+      else chess.removeHeader('TimeControl');
+    },
+
+    /** Потраченное время сторон в мс из сохранения; нет или битое — нули. */
+    spent(): Record<Color, number> {
+      const m = /^(\d+),(\d+)$/.exec(chess.getHeaders().ClockSpent ?? '');
+      return { w: Number(m?.[1] ?? 0), b: Number(m?.[2] ?? 0) };
+    },
+    setSpent({ w, b }: Record<Color, number>) {
+      chess.setHeader('ClockSpent', `${Math.round(w)},${Math.round(b)}`);
     },
 
     /** Взятые фигуры по цвету взявшего (типы chess.js: p, n, b, r, q). */

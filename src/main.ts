@@ -3,9 +3,10 @@ import { createSounds, endSound, soundKind, type SoundKind } from './audio/sound
 import { applyStyle } from './scene/styles';
 import { applyTheme, BACKGROUND } from './ui/theme';
 import { createStockfish, type Engine } from './ai/engine';
-import { LEVELS } from './ai/levels';
+import { LEVELS, movetimeFor } from './ai/levels';
 import { createGame, type Color } from './game/game';
-import { createClock } from './game/clock';
+import { createClock, parseTimeControl, remaining } from './game/clock';
+import { closePromotion } from './ui/promotion';
 import { loadSettings, resolveHuman, saveSettings, type Settings } from './game/settings';
 import { persist, restore } from './game/storage';
 import { createController } from './input/controller';
@@ -25,9 +26,17 @@ const { scene, rig, camera, renderer, pieces, highlights, animator, tray, finale
 rig.watchView(createViewBar((id) => rig.setView(id)).setActive);
 const game = createGame();
 const settings = loadSettings();
+const clock = createClock();
+// Контроль времени текущей партии. В онлайне пока без лимита (CHE-33).
+const timeControl = () => (roomIdFromUrl() ? null : parseTimeControl(game.timeControl()));
+/** Что показывают часы: остаток в партии на время, иначе потраченное. */
+const shownTime = (): Record<Color, number> => {
+  const tc = timeControl();
+  return tc ? remaining(tc, clock.read(), game.history().length) : clock.read();
+};
 const backdrops = createBackdrops({
   renderer, scene, wake, roomEnvironment, plainBackground,
-  ctx: { clock: () => clock.read(), moves: () => game.history(), wake },
+  ctx: { clock: shownTime, moves: () => game.history(), wake },
 });
 onFrame(backdrops.update);
 void backdrops.set(settings.scene, false);
@@ -68,8 +77,8 @@ function announceEnd(delayMs: number) {
     const human = online ? seat : vsCpu() ? settings.human : null;
     const kind = endSound(o, human) as FinaleKind; // конец партии: win, lose или draw
     const winner = o.winner;
-    const kingScene = !!winner && (o.reason === 'checkmate' || o.reason === 'resign');
-    if (kingScene) finale.mate(winner === 'w' ? 'b' : 'w', o.reason === 'resign' ? 'fall' : pickMate());
+    const kingScene = !!winner; // победа бывает только матом, сдачей или по времени
+    if (kingScene) finale.mate(winner === 'w' ? 'b' : 'w', o.reason === 'checkmate' ? pickMate() : 'fall');
     setTimeout(() => {
       if (token !== finaleToken) return;
       playSound(kind);
@@ -106,7 +115,9 @@ async function think() {
   setup.thinking(true);
   let move = null;
   try {
-    move = await (engine ??= createStockfish()).bestMove(game.fen(), LEVELS[settings.level]);
+    const level = LEVELS[settings.level];
+    const movetime = timeControl() ? movetimeFor(level.movetime, shownTime()[game.turn()]) : level.movetime;
+    move = await (engine ??= createStockfish()).bestMove(game.fen(), { ...level, movetime });
   } catch (err) {
     console.error('Stockfish:', err);
   }
@@ -117,8 +128,8 @@ async function think() {
 }
 
 function applySettings(patch: Partial<Settings>) {
-  if (online && ('mode' in patch || 'side' in patch || 'level' in patch)) {
-    setup.say('Вы в онлайн-партии: режим и сторону не сменить. Нажмите «Выйти» вверху панели');
+  if (online && ('mode' in patch || 'side' in patch || 'level' in patch || 'time' in patch)) {
+    setup.say('Вы в онлайн-партии: режим, сторону и время не сменить. Нажмите «Выйти» вверху панели');
     return setup.set(settings);
   }
   Object.assign(settings, patch);
@@ -128,6 +139,10 @@ function applySettings(patch: Partial<Settings>) {
   if (patch.scene) void backdrops.set(patch.scene);
   setup.set(settings);
   applyLook();
+  if (patch.time) {
+    if (game.history().length) setup.say('Новое время начнёт действовать с новой партии');
+    else showState();
+  }
   if (!('mode' in patch || 'side' in patch || 'level' in patch)) return; // звук и оформление партию не трогают
   stopThinking();
   if (patch.mode || patch.side) faceHuman();
@@ -149,18 +164,49 @@ const playerNames = (): Record<Color, string> => {
   return me === 'w' ? { w: 'Вы', b: other } : { w: other, b: 'Вы' };
 };
 
-const clock = createClock();
-const tickClock = () => panel.clock(clock.read());
-setInterval(tickClock, 1000);
+const tickClock = () => panel.clock(shownTime(), !!timeControl());
+
+/** Вышло время — партия окончена. Вызывается по таймеру и перед каждым действием: фоновая вкладка тормозит таймеры. */
+function checkFlag() {
+  const side = game.turn();
+  if (!timeControl() || game.outcome().over || shownTime()[side] > 0) return;
+  game.flag(side);
+  stopThinking();
+  closePromotion();
+  controller.deselect();
+  showState();
+  save();
+  announceEnd(150);
+}
+setInterval(() => {
+  checkFlag();
+  tickClock();
+}, 100);
+
+/** Сохраняет партию вместе с остатком времени. */
+function save() {
+  if (timeControl()) game.setSpent(clock.read());
+  persist(game);
+}
+// Пока страница закрыта, время не идёт: запоминаем остаток, уходя со страницы.
+const saveClock = () => timeControl() && save();
+addEventListener('pagehide', saveClock);
+document.addEventListener('visibilitychange', () => document.hidden && saveClock());
 
 const showState = () => {
   const captured = game.captured();
   const moves = game.history();
-  if (!moves.length) clock.reset(); // новая партия (своя или с сервера)
-  clock.run(game.outcome().over ? null : game.turn());
+  if (!moves.length && !game.outcome().over) {
+    clock.reset(); // новая партия (своя или с сервера)
+    if (!online) game.setTimeControl(settings.time);
+  }
+  // на контроле времени часы стоят до первого хода белых
+  const waiting = !!timeControl() && !moves.length;
+  clock.run(game.outcome().over || waiting ? null : game.turn());
   panel.update({
     moves, captured, outcome: game.outcome(), turn: game.turn(), resign: resignLabels(), names: playerNames(),
     bottom: (online ? seat : vsCpu() ? settings.human : null) ?? 'w',
+    canUndo: !timeControl(),
   });
   tickClock();
   if (tray.set(captured)) wake();
@@ -173,11 +219,12 @@ const showState = () => {
 
 /** Завершает партию (сдача или ничья): отменяет расчёт компьютера, сохраняет и обновляет панель. */
 function endGame(action: () => boolean) {
+  checkFlag(); // время могло выйти, пока был открыт вопрос «Сдаться?»
   stopThinking();
   if (!action()) return;
   controller.deselect();
-  persist(game);
   showState();
+  save();
   announceEnd(150);
 }
 
@@ -243,8 +290,12 @@ const controller = createController({
     if (game.outcome().over) announceEnd(700);
   },
   onChange: () => {
-    persist(game);
-    showState();
+    showState(); // сначала переключаются часы, потом сохранение
+    save();
+  },
+  canMove: () => {
+    checkFlag();
+    return !game.outcome().over;
   },
 });
 
@@ -252,6 +303,7 @@ const setup = createSetup(applySettings);
 const panel = createPanel(
   () => {
     if (online) return setup.say('В онлайн-партии отмена хода недоступна');
+    if (timeControl()) return setup.say('В партии на время отмена хода недоступна');
     if (controller.reopen()) { // сначала снимаем сдачу или ничью, ходы остаются
       stopThinking();
       void think();
@@ -281,7 +333,10 @@ const panel = createPanel(
 
 avoid(document.querySelector('.panel')!, document.querySelector('.view-bar')!);
 setup.set(settings);
-if (restore(game)) controller.sync();
+if (restore(game)) {
+  controller.sync();
+  clock.reset(game.spent());
+}
 showState();
 faceHuman();
 void think();

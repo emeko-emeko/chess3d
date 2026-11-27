@@ -10,6 +10,7 @@
   --ui-hairline: rgba(239, 230, 212, 0.08);
   --ui-accent: #c49a52; /* латунь */
   --ui-on-accent: #1d1a17;
+  --ui-danger: #ff7b6e; /* время на исходе */
   --ui-font: 'Source Sans 3', system-ui, sans-serif;
   --ui-display: 'Cormorant Garamond', Georgia, serif;
   --ui-mono: 'JetBrains Mono', ui-monospace, monospace;
@@ -33,5 +34,6 @@
   --ui-hairline: rgba(42, 36, 32, 0.1);
   --ui-accent: #8a6424; /* латунь темнее: контраст текста на бумаге */
   --ui-on-accent: #fff8ec;
+  --ui-danger: #a3271b;
   color-scheme: light;
 }

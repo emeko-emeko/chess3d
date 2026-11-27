@@ -1,6 +1,6 @@
 import './panel.css';
 import type { Color, Outcome } from '../game/game';
-import { formatClock } from '../game/clock';
+import { formatClock, formatRemaining } from '../game/clock';
 import { materialBalance } from '../game/material';
 
 export interface PanelState {
@@ -14,6 +14,8 @@ export interface PanelState {
   names: Record<Color, string>;
   /** Чья карточка внизу (ближе к игроку). */
   bottom: Color;
+  /** false в партии на время: отмена хода отключена. */
+  canUndo: boolean;
 }
 
 const REASON = {
@@ -23,6 +25,7 @@ const REASON = {
   insufficient: 'Ничья: недостаточно материала',
   fifty: 'Ничья: правило 50 ходов',
   draw: 'Ничья',
+  'timeout-material': 'Ничья: время вышло, а мат поставить нечем',
 } as const;
 
 export const resultText = (o: Outcome) => {
@@ -30,6 +33,7 @@ export const resultText = (o: Outcome) => {
   const winner = o.winner === 'w' ? 'белые' : 'чёрные';
   if (o.reason === 'checkmate') return `Мат. Победили ${winner}`;
   if (o.reason === 'resign') return `Победили ${winner}: соперник сдался`;
+  if (o.reason === 'timeout') return `Победили ${winner}: у соперника вышло время`;
   return REASON[o.reason];
 };
 
@@ -52,6 +56,7 @@ const PIECE: Record<string, string> = {
 };
 const pieceSvg = (type: string, color: Color, size: number) =>
   `<svg class="piece ${color}" viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">${PIECE[type]}</svg>`;
+const LOW_TIME_MS = 20000; // остаток меньше этого — время красным
 const ORDER = 'qrbnp';
 const NAME_OF: Record<string, string> = { q: 'ферзь', r: 'ладья', b: 'слон', n: 'конь', p: 'пешка' };
 
@@ -143,7 +148,7 @@ export function createPanel(
   let cards: Record<Color, ReturnType<typeof playerCard>> = { w: bottom, b: top };
 
   return {
-    update({ moves, captured, outcome, turn: side, resign, names, bottom: near }: PanelState) {
+    update({ moves, captured, outcome, turn: side, resign, names, bottom: near, canUndo }: PanelState) {
       cards = near === 'w' ? { w: bottom, b: top } : { w: top, b: bottom };
       const running = outcome.over ? null : side;
       turn.textContent = running ? (side === 'w' ? 'Ход белых' : 'Ход чёрных') : '';
@@ -186,11 +191,15 @@ export function createPanel(
       summary.textContent = resultText(outcome);
       result.hidden = !outcome.over;
       // после сдачи в пустой партии кнопки нужны: undo снимает сдачу, «Новая партия» начинает заново
-      undo.disabled = fresh.disabled = moves.length === 0 && !outcome.over;
+      fresh.disabled = moves.length === 0 && !outcome.over;
+      undo.disabled = !canUndo || fresh.disabled;
     },
-    /** Время игроков; вызывается раз в секунду. */
-    clock(ms: Record<Color, number>) {
-      for (const c of ['w', 'b'] as const) cards[c].time.textContent = formatClock(ms[c]);
+    /** Время игроков: потраченное или, при `countdown`, остаток. */
+    clock(ms: Record<Color, number>, countdown: boolean) {
+      for (const c of ['w', 'b'] as const) {
+        cards[c].time.textContent = (countdown ? formatRemaining : formatClock)(ms[c]);
+        cards[c].time.toggleAttribute('data-low', countdown && ms[c] < LOW_TIME_MS);
+      }
     },
   };
 }

@@ -1,9 +1,24 @@
 import type { Color } from './game';
 
-/**
- * Часы партии без контроля времени: сколько каждая сторона уже думала.
- * shortcut: время живёт только в памяти вкладки и обнуляется при перезагрузке; хранить вместе с партией, если понадобится.
- */
+/** Контроль времени в мс: запас на партию и добавка за каждый свой ход. */
+export interface TimeControl {
+  base: number;
+  inc: number;
+}
+
+/** Формат тега PGN TimeControl, "180+2" (секунды + добавка); всё прочее — без лимита. */
+export function parseTimeControl(id: string | null): TimeControl | null {
+  const m = /^(\d+)\+(\d+)$/.exec(id ?? '');
+  return m && Number(m[1]) > 0 ? { base: Number(m[1]) * 1000, inc: Number(m[2]) * 1000 } : null;
+}
+
+/** Остаток времени сторон; `plies` — сколько полуходов сделано (первый ход белых). */
+export function remaining(tc: TimeControl, spent: Record<Color, number>, plies: number): Record<Color, number> {
+  const left = (c: Color, moves: number) => Math.max(0, tc.base + tc.inc * moves - spent[c]);
+  return { w: left('w', Math.ceil(plies / 2)), b: left('b', Math.floor(plies / 2)) };
+}
+
+/** Часы партии: сколько каждая сторона уже думала. Остаток на контроле времени считает `remaining`. */
 export function createClock(now: () => number = () => performance.now()) {
   let spent: Record<Color, number> = { w: 0, b: 0 };
   let running: Color | null = null;
@@ -21,8 +36,9 @@ export function createClock(now: () => number = () => performance.now()) {
       settle();
       running = side;
     },
-    reset() {
-      spent = { w: 0, b: 0 };
+    /** Часы встают; `from` — время из сохранённой партии. */
+    reset(from: Record<Color, number> = { w: 0, b: 0 }) {
+      spent = { ...from };
       running = null;
     },
     /** Потраченное время в мс, с учётом идущего хода. */
@@ -41,4 +57,10 @@ export function formatClock(ms: number): string {
   const m = Math.floor((total % 3600) / 60);
   const s = String(total % 60).padStart(2, '0');
   return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+}
+
+/** Обратный отсчёт: 3:00, а меньше 10 секунд — с десятыми (0:09.4). */
+export function formatRemaining(ms: number): string {
+  if (ms >= 10000) return formatClock(Math.ceil(ms / 1000) * 1000);
+  return `0:0${(Math.floor(ms / 100) / 10).toFixed(1)}`;
 }

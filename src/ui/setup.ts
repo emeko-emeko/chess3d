@@ -1,10 +1,13 @@
 import { LEVELS } from '../ai/levels';
-import { SCENE_IDS, SOUND_SET_IDS, type Settings, type StyleId } from '../game/settings';
+import { SCENE_IDS, SOUND_SET_IDS, TIME_IDS, type Settings, type StyleId, type TimeId } from '../game/settings';
 import { SCENES } from '../scenes';
 import { SOUND_SETS } from '../audio/sounds';
 import { STYLES } from '../scene/styles';
 
 const THINKING = 'Компьютер думает…';
+const TIME_LABELS: Record<TimeId, string> = {
+  none: 'Без лимита', '60+0': 'Пуля 1+0', '180+2': 'Блиц 3+2', '300+0': 'Блиц 5+0', '600+0': 'Рапид 10+0', '900+10': 'Рапид 15+10',
+};
 
 /** Выбор режима, цвета и уровня. Цвет и «случайно» разрешает вызывающий код (в `onChange` приходит только выбор). */
 export function createSetup(onChange: (patch: Partial<Settings>) => void) {
@@ -31,6 +34,7 @@ export function createSetup(onChange: (patch: Partial<Settings>) => void) {
   const mode = field('Игра', [['pvp', 'Вдвоём'], ['cpu', 'Против компьютера']], 'mode');
   const side = field('Вы играете', [['w', 'Белыми'], ['b', 'Чёрными'], ['random', 'Случайно']], 'side');
   const level = field('Уровень', LEVELS.map((l, i): [string, string] => [String(i), l.name]), 'level', el, Number);
+  const time = field('Время', TIME_IDS.map((id): [string, string] => [id, TIME_LABELS[id]]), 'time');
 
   // Оформление и звук: свёрнуто, чтобы панель не росла
   const more = document.createElement('details');
@@ -80,6 +84,7 @@ export function createSetup(onChange: (patch: Partial<Settings>) => void) {
       mode.select.value = s.mode;
       side.select.value = s.side;
       level.select.value = String(s.level);
+      time.select.value = s.time;
       sound.select.value = s.sound ? 'on' : 'off';
       soundSet.select.value = s.soundSet;
       soundSet.row.hidden = !s.sound;

@@ -13,6 +13,10 @@ export type SoundSetId = (typeof SOUND_SET_IDS)[number];
 export const SCENE_IDS = ['none', 'living-room', 'tournament', 'space'] as const;
 export type SceneId = (typeof SCENE_IDS)[number];
 
+/** Контроль времени: "секунды+добавка" (как в PGN); подписи в `ui/setup.ts`. */
+export const TIME_IDS = ['none', '60+0', '180+2', '300+0', '600+0', '900+10'] as const;
+export type TimeId = (typeof TIME_IDS)[number];
+
 /** Системная настройка «уменьшить движение»: тогда анимации фона по умолчанию выключены. */
 const reducedMotion = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -35,11 +39,13 @@ export interface Settings {
   scene: SceneId;
   /** Живые детали фона (звёзды, листья, пар). */
   bgAnim: boolean;
+  /** Действует с новой партии. */
+  time: TimeId;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   mode: 'pvp', side: 'w', human: 'w', level: DEFAULT_LEVEL, sound: true, soundSet: 'wood', theme: 'dark', style: 'classic',
-  coords: true, autoRotate: false, scene: 'none', bgAnim: !reducedMotion(),
+  coords: true, autoRotate: false, scene: 'none', bgAnim: !reducedMotion(), time: 'none',
 };
 
 const KEY = 'chess3d.settings';
@@ -77,6 +83,7 @@ export function loadSettings(store: Store | null = defaultStore()): Settings {
       autoRotate: raw?.autoRotate === true,
       scene: SCENE_IDS.find((id) => id === raw?.scene) ?? DEFAULT_SETTINGS.scene,
       bgAnim: typeof raw?.bgAnim === 'boolean' ? raw.bgAnim : DEFAULT_SETTINGS.bgAnim,
+      time: TIME_IDS.find((id) => id === raw?.time) ?? DEFAULT_SETTINGS.time,
     };
   } catch {
     return { ...DEFAULT_SETTINGS };

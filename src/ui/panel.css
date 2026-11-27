@@ -58,6 +58,7 @@
   color: var(--ui-text-3);
 }
 .player[data-active='true'] .time { color: var(--ui-text); }
+.player .time[data-low] { color: var(--ui-danger); font-weight: 700; }
 .player .taken { grid-area: taken; display: flex; align-items: center; flex-wrap: wrap; min-height: 16px; }
 .player .taken .piece { margin-right: -3px; }
 .player .lead { margin-left: 8px; font: 500 13px/1 var(--ui-mono); color: var(--ui-text-2); }

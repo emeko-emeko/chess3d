@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createClock, formatClock } from '../src/game/clock';
+import { createClock, formatClock, formatRemaining, parseTimeControl, remaining } from '../src/game/clock';
 
 describe('часы партии', () => {
   it('время идёт только у той стороны, чей ход, и стоит после конца', () => {
@@ -23,5 +23,35 @@ describe('часы партии', () => {
     expect(formatClock(7000)).toBe('0:07');
     expect(formatClock(765000)).toBe('12:45');
     expect(formatClock(3723000)).toBe('1:02:03');
+  });
+});
+
+describe('контроль времени', () => {
+  it('разбирает "секунды+добавка", мусор и "none" → без лимита', () => {
+    expect(parseTimeControl('180+2')).toEqual({ base: 180000, inc: 2000 });
+    for (const bad of ['none', '', 'abc', '3', '-1+0', '0+0', null]) expect(parseTimeControl(bad)).toBeNull();
+  });
+
+  it('остаток: база плюс добавка за свои ходы минус потраченное, не ниже нуля', () => {
+    const tc = { base: 60000, inc: 2000 };
+    expect(remaining(tc, { w: 10000, b: 5000 }, 3)).toEqual({ w: 54000, b: 57000 });
+    expect(remaining(tc, { w: 99000, b: 0 }, 0)).toEqual({ w: 0, b: 60000 });
+  });
+
+  it('обратный отсчёт: секунды вверх, меньше 10 с — десятые', () => {
+    expect(formatRemaining(180000)).toBe('3:00');
+    expect(formatRemaining(59001)).toBe('1:00');
+    expect(formatRemaining(10000)).toBe('0:10');
+    expect(formatRemaining(9999)).toBe('0:09.9');
+    expect(formatRemaining(0)).toBe('0:00.0');
+  });
+
+  it('восстановление потраченного времени', () => {
+    let t = 0;
+    const clock = createClock(() => t);
+    clock.reset({ w: 4000, b: 1000 });
+    clock.run('b');
+    t = 500;
+    expect(clock.read()).toEqual({ w: 4000, b: 1500 });
   });
 });

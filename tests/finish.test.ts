@@ -101,3 +101,59 @@ describe('оценка позиции', () => {
     expect(sent).toContain('setoption name Skill Level value 20');
   });
 });
+
+describe('партия на время', () => {
+  it('просрочка — поражение; повторно и после конца партии не срабатывает', () => {
+    const g = createGame();
+    g.move('e2', 'e4');
+    expect(g.flag('b')).toBe(true);
+    expect(g.outcome()).toEqual({ over: true, reason: 'timeout', winner: 'w' });
+    expect(g.flag('w')).toBe(false);
+  });
+
+  it('ничья, если у соперника только король или король с одной лёгкой фигурой', () => {
+    for (const fen of ['4k3/8/8/8/8/8/PPPP4/4K3 w - - 0 1', '4k1n1/8/8/8/8/8/PPPP4/4K3 w - - 0 1', '4kb2/8/8/8/8/8/PPPP4/4K3 w - - 0 1']) {
+      const g = createGame(fen);
+      expect(g.flag('w')).toBe(true);
+      expect(g.outcome()).toEqual({ over: true, reason: 'timeout-material' });
+    }
+    for (const fen of ['4k3/4p3/8/8/8/8/PPPP4/4K3 w - - 0 1', '4k1nn/8/8/8/8/8/PPPP4/4K3 w - - 0 1', '4k2r/8/8/8/8/8/PPPP4/4K3 w - - 0 1']) {
+      const g = createGame(fen);
+      g.flag('w');
+      expect(g.outcome()).toEqual({ over: true, reason: 'timeout', winner: 'b' });
+    }
+  });
+
+  it('контроль, потраченное время и итог переживают сохранение; reset всё очищает', () => {
+    const store = fakeStore();
+    const a = createGame();
+    a.setTimeControl('180+2');
+    a.move('e2', 'e4');
+    a.setSpent({ w: 1234.6, b: 50 });
+    persist(a, store);
+    const b = createGame();
+    expect(restore(b, store)).toBe(true);
+    expect(b.timeControl()).toBe('180+2');
+    expect(b.spent()).toEqual({ w: 1235, b: 50 });
+    b.flag('b');
+    persist(b, store);
+    const c = createGame();
+    restore(c, store);
+    expect(c.outcome()).toEqual({ over: true, reason: 'timeout', winner: 'w' });
+    c.reopen();
+    expect(c.outcome().over).toBe(false);
+    c.reset();
+    expect(c.timeControl()).toBeNull();
+    expect(c.spent()).toEqual({ w: 0, b: 0 });
+  });
+
+  it('"none" убирает контроль; без контроля PGN не меняется', () => {
+    const g = createGame();
+    const plain = g.save();
+    g.setTimeControl('none');
+    expect(g.save()).toBe(plain);
+    g.setTimeControl('60+0');
+    g.setTimeControl('none');
+    expect(g.timeControl()).toBeNull();
+  });
+});

@@ -28,13 +28,15 @@ interface Deps {
   onMove?: (move: MoveResult) => void;
   /** Куда улетает взятая фигура (лоток у доски). */
   toTray?: Drop;
+  /** Последняя проверка перед ходом, после диалога превращения: false — ход не засчитывается (вышло время). */
+  canMove?: () => boolean;
 }
 
 /**
  * Ввод: клик-клик и перетаскивание (мышь). Клетка берётся по лучу в плоскость доски, а не по мешу фигуры.
  * На touch ход делается двумя тапами (фигура, клетка); перетаскивание пальцем не делаем: палец вращает камеру (CHE-7).
  */
-export function createController({ dom, camera, pieces, animator, highlights, game, onChange, isHuman, onSettled, onMove, toTray }: Deps) {
+export function createController({ dom, camera, pieces, animator, highlights, game, onChange, isHuman, onSettled, onMove, toTray, canMove }: Deps) {
   const ray = new THREE.Raycaster();
   const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -BOARD_TOP);
   const hit = new THREE.Vector3();
@@ -104,6 +106,7 @@ export function createController({ dom, camera, pieces, animator, highlights, ga
       promotion = (await askPromotion(game.turn())) ?? undefined;
       if (!promotion) return false; // диалог отменён
     }
+    if (canMove && !canMove()) return false;
     const result = game.move(from, to, promotion);
     if (!result) return false;
     onChange?.();

@@ -20,7 +20,7 @@ describe('настройки', () => {
     const store = fakeStore();
     const s = {
       mode: 'cpu', side: 'random', human: 'b', level: 3, sound: false, soundSet: 'soft', theme: 'light', style: 'marble',
-      coords: false, autoRotate: true, scene: 'space', bgAnim: false,
+      coords: false, autoRotate: true, scene: 'space', bgAnim: false, time: '180+2',
     } as const;
     saveSettings(s, store);
     expect(loadSettings(store)).toEqual(s);
@@ -46,8 +46,8 @@ describe('настройки', () => {
   });
 
   it('неизвестная сцена и неверные флаги → по умолчанию', () => {
-    const s = loadSettings(fakeStore('{"scene":"mars","coords":"no","autoRotate":1,"bgAnim":"yes"}'));
-    expect(s).toMatchObject({ scene: 'none', coords: true, autoRotate: false, bgAnim: DEFAULT_SETTINGS.bgAnim });
+    const s = loadSettings(fakeStore('{"scene":"mars","coords":"no","autoRotate":1,"bgAnim":"yes","time":"7+7"}'));
+    expect(s).toMatchObject({ scene: 'none', coords: true, autoRotate: false, bgAnim: DEFAULT_SETTINGS.bgAnim, time: 'none' });
   });
 
   it('недоступное хранилище не бросает', () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createEngine, parseBestMove, type WorkerLike } from '../src/ai/engine';
-import { LEVELS } from '../src/ai/levels';
+import { LEVELS, movetimeFor } from '../src/ai/levels';
 
 /** Заглушка Stockfish: handshake и stop отвечает сама, а bestmove отдаёт, когда тест вызовет `answer`. */
 function fakeWorker() {
@@ -74,5 +74,13 @@ describe('createEngine', () => {
     await tick();
     engine.cancel();
     expect(sent).not.toContain('stop');
+  });
+});
+
+describe('время на ход в партии на время', () => {
+  it('при запасе — обычное, при малом остатке меньше, но не ниже 50 мс', () => {
+    expect(movetimeFor(1500, 600000)).toBe(1500);
+    expect(movetimeFor(1500, 9000)).toBe(300);
+    expect(movetimeFor(1500, 100)).toBe(50);
   });
 });

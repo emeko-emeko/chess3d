@@ -216,10 +216,10 @@ export function createTournament({ clock, moves, wake }: SceneContext): Backdrop
     },
     update(dt) {
       time += dt;
-      // стрелки показывают время, потраченное каждой стороной; кнопка ходящей стороны поднята
-      const spent = clock();
+      // стрелки показывают то же время, что и панель (остаток или потраченное); кнопка ходящей стороны поднята
+      const shown = clock();
       for (const c of ['w', 'b'] as const) {
-        const s = spent[c] / 1000;
+        const s = shown[c] / 1000;
         hands[c].sec.rotation.z = -(s % 60) / 60 * Math.PI * 2;
         hands[c].min.rotation.z = -(s / 3600) * Math.PI * 2;
       }

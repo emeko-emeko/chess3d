@@ -8,6 +8,11 @@ const CHOICES: { type: PromotionType; label: string; glyph: Record<Color, string
   { type: 'n', label: 'Конь', glyph: { w: '♘', b: '♞' } },
 ];
 
+let dismiss: (() => void) | null = null;
+
+/** Закрывает открытый диалог как отменённый (например, вышло время). */
+export const closePromotion = () => dismiss?.();
+
 /** Диалог выбора фигуры при превращении. null — отмена (клик мимо или Esc): ход не делается. */
 export function askPromotion(color: Color): Promise<PromotionType | null> {
   return new Promise((resolve) => {
@@ -22,8 +27,10 @@ export function askPromotion(color: Color): Promise<PromotionType | null> {
     const close = (value: PromotionType | null) => {
       window.removeEventListener('keydown', onKey, true);
       overlay.remove();
+      dismiss = null;
       resolve(value);
     };
+    dismiss = () => close(null);
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== 'Escape') return;
       e.stopPropagation();

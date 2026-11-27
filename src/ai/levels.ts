@@ -9,3 +9,7 @@ export const LEVELS = [
 
 export type Level = (typeof LEVELS)[number];
 export const DEFAULT_LEVEL = 2; // индекс в LEVELS
+
+/** Партия на время: не больше 1/30 остатка на ход, чтобы компьютер не проигрывал по часам. */
+export const movetimeFor = (movetime: number, remainingMs: number) =>
+  Math.max(50, Math.min(movetime, Math.floor(remainingMs / 30)));

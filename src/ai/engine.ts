@@ -86,7 +86,7 @@ export function createEngine(worker: WorkerLike) {
 
   return {
     /** Лучший ход для позиции; null, если запрос отменён или ходов нет. */
-    async bestMove(fen: string, level: Level): Promise<EngineMove | null> {
+    async bestMove(fen: string, level: Pick<Level, 'skill'> & { movetime: number }): Promise<EngineMove | null> {
       const r = await search(fen, level.skill, level.movetime);
       return r && parseBestMove(r.line);
     },
