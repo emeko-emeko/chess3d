@@ -29,6 +29,7 @@ const REASON = {
   fifty: 'Ничья: правило 50 ходов',
   draw: 'Ничья',
   'timeout-material': 'Ничья: время вышло, а мат поставить нечем',
+  aborted: 'Партия отменена: первый ход не сделан за 30 секунд',
 } as const;
 
 export const resultText = (o: Outcome) => {
@@ -230,6 +231,7 @@ export function createPanel(
       summary.textContent = resultText(outcome);
       result.hidden = !outcome.over || !!review;
       analyse.hidden = !moves.length;
+      again.hidden = outcome.over && outcome.reason === 'aborted'; // онлайн: выход есть вверху панели
       // после сдачи в пустой партии кнопки нужны: undo снимает сдачу, «Новая партия» начинает заново
       fresh.disabled = moves.length === 0 && !outcome.over;
       undo.disabled = !canUndo || !!review || fresh.disabled;

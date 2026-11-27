@@ -19,6 +19,8 @@ import { createShowcase } from './ui/showcase';
 import { createViewBar } from './ui/views';
 import { createInvite } from './ui/invite';
 import { createReview } from './ui/review';
+import { createSearch } from './ui/search';
+import { FIRST_MOVE_MS, matchTime } from './game/match';
 import { connectRoom, newRoomId, roomIdFromUrl, type RoomState } from './net/room';
 import { createBackdrops } from './scenes';
 
@@ -74,7 +76,7 @@ function announceEnd(delayMs: number) {
   const token = ++finaleToken;
   setTimeout(() => {
     const o = game.outcome();
-    if (token !== finaleToken || !o.over) return;
+    if (token !== finaleToken || !o.over || o.reason === 'aborted') return; // у отменённой партии нет финала
     const human = online ? seat : vsCpu() ? settings.human : null;
     const kind = endSound(o, human) as FinaleKind; // конец партии: win, lose или draw
     const winner = o.winner;
@@ -188,8 +190,14 @@ setInterval(() => {
   tickClock();
 }, 100);
 
+const aborted = () => {
+  const o = game.outcome();
+  return o.over && o.reason === 'aborted';
+};
+
 /** Сохраняет партию вместе с остатком времени. */
 function save() {
+  if (aborted()) return; // отменённую партию из поиска не храним: она открылась бы вместо локальной
   // онлайн время хранит сервер; тег в PGN сделал бы нашу копию партии отличной от серверной
   if (!online && timeControl()) game.setSpent(clock.read());
   persist(game);
@@ -394,13 +402,20 @@ info.className = 'online';
 info.hidden = !online;
 const infoText = document.createElement('div');
 info.append(infoText);
-if (online) info.append(createInvite(location.href));
+// комната из поиска: соперника уже подобрали, приглашать некого
+const fromSearch = roomId !== null && matchTime(roomId) !== null;
+if (online && !fromSearch) info.append(createInvite(location.href));
 setup.el.append(info);
 
 function renderInfo() {
   const who = seat ? `Вы играете ${seat === 'w' ? 'белыми' : 'чёрными'}` : 'Место не занято';
   const opp = lastState && seat ? (lastState.seats[seat === 'w' ? 'b' : 'w'] ? 'соперник в комнате' : 'ждём соперника') : '';
-  infoText.textContent = [who, opp, status].filter(Boolean).join('. ') + '.';
+  const hint = !fromSearch
+    ? ''
+    : aborted()
+      ? 'Нажмите «Выйти», чтобы искать снова'
+      : !game.history().length && !game.outcome().over ? `Первый ход нужно сделать за ${FIRST_MOVE_MS / 1000} секунд` : '';
+  infoText.textContent = [who, opp, status, hint].filter(Boolean).join('. ') + '.';
 }
 
 /** Состояние от сервера: подтягиваем партию, если она отличается от локальной (свой ход приходит эхом). */
@@ -414,7 +429,7 @@ function applyRemote(s: RoomState) {
   }
   lastState = s;
   remoteDraw = s.drawOffer;
-  persist(game);
+  save();
   if (timeControl()) clock.reset(s.spent); // дальше часы идут от серверного времени
   setup.set(shownSettings()); // в списке «Время» — контроль комнаты, а не свой
   if (!wasOver && game.outcome().over) {
@@ -464,7 +479,7 @@ if (online) {
   start.addEventListener('click', () => {
     location.href = `${location.pathname}?room=${newRoomId()}`;
   });
-  setup.el.append(start);
+  setup.el.append(start, createSearch((room) => (location.href = `${location.pathname}?room=${encodeURIComponent(room)}`)));
 }
 
 // ВРЕМЕННО: витрина финалов и звуков по адресу ?showcase. Удалить вместе с src/ui/showcase.ts.

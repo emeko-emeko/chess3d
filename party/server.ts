@@ -1,11 +1,14 @@
 import { routePartykitRequest, Server, type Connection } from 'partyserver';
 import type { Color } from '../src/game/game';
+import { matchTime } from '../src/game/match';
+import { createLobby } from './lobby';
 import { createRoom, type ActionMsg, type RoomState } from './room';
 
 type ClientMsg = { type: 'join'; token?: string; color?: Color; time?: string } | ActionMsg;
 
 interface Env {
   Main: DurableObjectNamespace<ChessRoom>;
+  Lobby: DurableObjectNamespace<Lobby>;
 }
 
 const MAX_TOKEN_LENGTH = 64;
@@ -20,6 +23,11 @@ export class ChessRoom extends Server<Env> {
   /** Соединение -> токен места. */
   private tokens = new Map<string, string>();
   private flagTimer: ReturnType<typeof setTimeout> | null = null;
+
+  onStart() {
+    const time = matchTime(this.name);
+    if (time) this.room.forMatch(time);
+  }
 
   /** Рассылает состояние и заводит таймер на окончание времени ходящей стороны. */
   private publish(state: RoomState) {
@@ -70,6 +78,46 @@ export class ChessRoom extends Server<Env> {
   onClose(conn: Connection) {
     // Место не освобождаем: вернуться можно по токену.
     this.tokens.delete(conn.id);
+  }
+}
+
+/**
+ * Поиск соперника: один объект на всех (`/parties/lobby/main`). Принимает `{type:'find', time}`; паре отдаёт
+ * `{type:'match', room}`, ожидающим — число игроков в поиске. Отмена поиска — закрытие соединения.
+ */
+export class Lobby extends Server<Env> {
+  private lobby = createLobby();
+
+  onMessage(conn: Connection, message: string | ArrayBuffer | ArrayBufferView) {
+    let msg: { type?: unknown; time?: unknown } | null;
+    try {
+      msg = JSON.parse(String(message));
+    } catch {
+      msg = null;
+    }
+    if (msg?.type !== 'find') return conn.send(JSON.stringify({ type: 'error', error: 'Битое сообщение' }));
+
+    const r = this.lobby.join(conn.id, msg.time);
+    if (!r.ok) return conn.send(JSON.stringify({ type: 'error', error: r.error }));
+    if (r.match) {
+      const found = JSON.stringify({ type: 'match', room: r.match.room });
+      for (const id of r.match.ids) this.getConnection(id)?.send(found);
+    }
+    this.announce();
+  }
+
+  onClose(conn: Connection) {
+    this.lobby.leave(conn.id);
+    this.announce();
+  }
+
+  onError(conn: Connection) {
+    this.onClose(conn);
+  }
+
+  /** Сообщает всем, сколько игроков сейчас в поиске. */
+  private announce() {
+    this.broadcast(JSON.stringify({ type: 'waiting', count: this.lobby.count() }));
   }
 }
 

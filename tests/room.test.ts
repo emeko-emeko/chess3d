@@ -98,6 +98,85 @@ describe('комната партии', () => {
   });
 });
 
+describe('комната из поиска', () => {
+  /** Комната пары из поиска 3+2; `rnd` решает цвет первого вошедшего. */
+  function matched(rnd = 0) {
+    let t = 0;
+    const room = createRoom(() => t, () => rnd);
+    room.forMatch('180+2');
+    return { room, wait: (ms: number) => (t += ms) };
+  }
+  /** То же с двумя игроками: токены по цветам. */
+  function seated() {
+    const m = matched();
+    const a = m.room.join();
+    const b = m.room.join();
+    if (!a.ok || !b.ok) throw new Error('join failed');
+    return { ...m, w: a.token, b: b.token };
+  }
+
+  it('цвет первого случайный, второй получает другой, выбор клиента не учитывается', () => {
+    for (const [rnd, first, second] of [[0, 'w', 'b'], [0.9, 'b', 'w']] as const) {
+      const { room } = matched(rnd);
+      const a = room.join(second);
+      const b = room.join(first);
+      expect([a.ok && a.seat, b.ok && b.seat]).toEqual([first, second]);
+    }
+  });
+
+  it('время берётся из поиска, а не от игрока', () => {
+    const { room } = matched();
+    room.join(undefined, undefined, '60+0');
+    expect(room.state().pgn).toContain('[TimeControl "180+2"]');
+  });
+
+  it('без первого хода за 30 секунд партия отменяется без победителя', () => {
+    const { room, wait } = seated();
+    wait(29_999);
+    expect(room.checkFlag()).toBe(false);
+    expect(room.timeLeft()).toBe(1);
+    wait(1);
+    expect(room.checkFlag()).toBe(true);
+    expect(room.state().over).toBe(true);
+    expect(room.state().pgn).toContain('[Termination "abandoned"]');
+    expect(room.state().pgn).toContain('[Result "*"]');
+    expect(room.timeLeft()).toBeNull();
+  });
+
+  it('соперник не пришёл — партия тоже отменяется', () => {
+    const { room, wait } = matched();
+    room.join();
+    wait(30_000);
+    expect(room.checkFlag()).toBe(true);
+  });
+
+  it('первый ход после срока не засчитывается', () => {
+    const { room, w, wait } = seated();
+    wait(30_000);
+    const r = room.act(w, { type: 'move', from: 'e2', to: 'e4' });
+    expect(r.ok && r.state.over).toBe(true);
+    expect(r.ok && r.state.pgn).not.toContain('e4');
+  });
+
+  it('сделанный вовремя ход снимает отмену, дальше идут обычные часы', () => {
+    const { room, w, wait } = seated();
+    wait(29_000);
+    room.act(w, { type: 'move', from: 'e2', to: 'e4' });
+    wait(60_000);
+    expect(room.checkFlag()).toBe(false);
+    expect(room.timeLeft()).toBe(120_000);
+  });
+
+  it('в партии по ссылке отмены нет', () => {
+    let t = 0;
+    const room = createRoom(() => t);
+    room.join(undefined, undefined, '180+2');
+    t = 600_000;
+    expect(room.checkFlag()).toBe(false);
+    expect(room.state().over).toBe(false);
+  });
+});
+
 describe('комната с контролем времени', () => {
   /** Комната с подставными часами; второй игрок просит другое время. */
   function timed(time = '180+2') {

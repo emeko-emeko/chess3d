@@ -62,6 +62,27 @@ describe('сдача и ничья по соглашению', () => {
   });
 });
 
+describe('отмена партии без ходов', () => {
+  it('партия окончена без победителя и это переживает сохранение', () => {
+    const g = createGame();
+    expect(g.abort()).toBe(true);
+    expect(g.outcome()).toEqual({ over: true, reason: 'aborted' });
+    const loaded = createGame();
+    loaded.load(g.save());
+    expect(loaded.outcome()).toEqual({ over: true, reason: 'aborted' });
+    expect(g.abort()).toBe(false);
+    g.reset();
+    expect(g.outcome()).toEqual({ over: false });
+  });
+
+  it('после первого хода отменить нельзя', () => {
+    const g = createGame();
+    g.move('e2', 'e4');
+    expect(g.abort()).toBe(false);
+    expect(g.outcome()).toEqual({ over: false });
+  });
+});
+
 describe('решение компьютера о ничьей', () => {
   it('принимает ровную и худшую позицию, но не в дебюте и не при перевесе', () => {
     expect(acceptsDraw(0, 30)).toBe(true);

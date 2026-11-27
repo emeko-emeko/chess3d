@@ -42,11 +42,13 @@ export type Outcome =
       over: true;
       reason:
         | 'checkmate' | 'stalemate' | 'repetition' | 'insufficient' | 'fifty' | 'draw' | 'resign' | 'agreement'
-        | 'timeout' | 'timeout-material'; // вышло время: поражение или ничья, если сопернику нечем матовать
+        | 'timeout' | 'timeout-material' // вышло время: поражение или ничья, если сопернику нечем матовать
+        | 'aborted'; // партия отменена до первого хода
       winner?: Color;
     };
 
-const FORFEIT = 'time forfeit'; // значение тега PGN Termination
+const FORFEIT = 'time forfeit'; // значения тега PGN Termination
+const ABANDONED = 'abandoned';
 
 export function createGame(fen?: string) {
   const chess = new Chess(fen);
@@ -98,6 +100,7 @@ export function createGame(fen?: string) {
       // Сдача и ничья по соглашению лежат в заголовке Result: он сохраняется вместе с PGN.
       const { Result: result, Termination: termination } = chess.getHeaders();
       const timeout = termination === FORFEIT;
+      if (termination === ABANDONED) return { over: true, reason: 'aborted' };
       if (result === '1-0' || result === '0-1') {
         return { over: true, reason: timeout ? 'timeout' : 'resign', winner: result === '1-0' ? 'w' : 'b' };
       }
@@ -136,6 +139,13 @@ export function createGame(fen?: string) {
       const cantMate = army.length === 0 || (army.length === 1 && (army[0]!.type === 'n' || army[0]!.type === 'b'));
       chess.setHeader('Result', cantMate ? '1/2-1/2' : foe === 'w' ? '1-0' : '0-1');
       chess.setHeader('Termination', FORFEIT);
+      return true;
+    },
+
+    /** Отменяет партию без единого хода; false, если ходы уже есть или партия окончена. */
+    abort(): boolean {
+      if (this.outcome().over || chess.history().length) return false;
+      chess.setHeader('Termination', ABANDONED);
       return true;
     },
 

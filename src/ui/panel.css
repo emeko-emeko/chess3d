@@ -228,6 +228,28 @@
 .online[hidden] { display: none; }
 .online { display: flex; flex-direction: column; gap: 8px; }
 
+/* Поиск соперника: сводка выглядит как кнопка «Играть по ссылке», ниже время по категориям */
+.search summary { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; font: 500 15px/1 var(--ui-font); color: var(--ui-text); background: var(--ui-raised); border-radius: 8px; cursor: pointer; list-style: none; }
+.search summary::-webkit-details-marker { display: none; }
+.search summary:hover { background: var(--ui-raised-hover); }
+.search summary:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+.search-pick, .search-wait { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; }
+.search-wait p, .search-error { margin: 0; }
+.search fieldset { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; border: 0; }
+.search-group { display: grid; grid-template-columns: 88px 1fr; align-items: center; gap: 8px; }
+.search-category { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--ui-text); }
+.search-category svg { color: var(--ui-accent); }
+.search-times { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.setup .search-times label { position: relative; display: block; }
+.search-times input { position: absolute; opacity: 0; pointer-events: none; }
+.search-times span { display: grid; place-items: center; min-height: 44px; font: 500 15px/1 var(--ui-mono); color: var(--ui-text); background: var(--ui-raised); border-radius: 8px; cursor: pointer; }
+.search-times span:hover { background: var(--ui-raised-hover); }
+.search-times input:checked + span { color: var(--ui-on-accent); background: var(--ui-accent); }
+.search-times input:focus-visible + span { outline: 2px solid var(--ui-text); outline-offset: 2px; }
+.search-wait [role='status'] { font-size: 15px; color: var(--ui-text); }
+.search-count { font-size: 13px; color: var(--ui-text-2); }
+.search-error { padding-top: 8px; font-size: 13px; color: var(--ui-danger); }
+
 /* Плашка «Онлайн-партия» с выходом */
 .online-banner { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 6px 0 12px; border-radius: 10px; background: var(--ui-raised); }
 .online-banner .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ui-accent); }

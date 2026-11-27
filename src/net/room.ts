@@ -26,7 +26,7 @@ interface Handlers {
 }
 
 /** Адрес сервера PartyKit; в продакшене задаётся при сборке через VITE_PARTY_HOST. */
-const HOST: string = import.meta.env.VITE_PARTY_HOST ?? 'localhost:1999';
+export const HOST: string = import.meta.env.VITE_PARTY_HOST ?? 'localhost:1999';
 const tokenKey = (room: string) => `chess3d-seat:${room}`;
 
 // localStorage может быть недоступен (приватный режим, заблокированные данные сайта): тогда место не сохранится.
