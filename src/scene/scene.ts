@@ -65,7 +65,13 @@ export function createScene(container: HTMLElement) {
     intensity: 2.2,
     gammaCorrection: false, // цвет выводит OutputPass
   });
-  if (matchMedia('(pointer: coarse)').matches) ao.configuration.halfRes = true; // телефону дешевле
+  // halfRes у n8ao 1.10 несовместим с three 0.187 (MRT-цель без textures): ошибка в каждом кадре, холст остаётся пустым.
+  // Телефону дешевле иначе: меньше выборок и ниже плотность пикселей.
+  if (matchMedia('(pointer: coarse)').matches) {
+    ao.configuration.aoSamples = 8;
+    ao.configuration.denoiseSamples = 4;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+  }
   composer.addPass(ao);
   composer.addPass(new OutputPass());
   const vignette = new ShaderPass(VignetteShader);
