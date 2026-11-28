@@ -21,7 +21,8 @@ import { createInvite } from './ui/invite';
 import { createReview } from './ui/review';
 import { createSearch } from './ui/search';
 import { FIRST_MOVE_MS, matchTime } from './game/match';
-import { connectRoom, newRoomId, roomIdFromUrl, type RoomState } from './net/room';
+import { connectRoom, inviteLink, newRoomId, roomIdFromUrl, type RoomState } from './net/room';
+import { setupApp } from './ui/app';
 import { createBackdrops } from './scenes';
 
 const { scene, rig, camera, renderer, pieces, highlights, animator, tray, finale, wake, setBackground, avoid, onFrame, labels, roomEnvironment, plainBackground } =
@@ -410,7 +411,7 @@ const infoText = document.createElement('div');
 info.append(infoText);
 // комната из поиска: соперника уже подобрали, приглашать некого
 const fromSearch = roomId !== null && matchTime(roomId) !== null;
-if (online && !fromSearch) info.append(createInvite(location.href));
+if (online && !fromSearch) info.append(createInvite(inviteLink()));
 setup.el.append(info);
 
 function renderInfo() {
@@ -487,6 +488,8 @@ if (online) {
   });
   setup.el.append(start, createSearch((room) => (location.href = `${location.pathname}?room=${encodeURIComponent(room)}`)));
 }
+
+setupApp();
 
 // ВРЕМЕННО: витрина финалов и звуков по адресу ?showcase. Удалить вместе с src/ui/showcase.ts.
 if (new URLSearchParams(location.search).has('showcase')) {

@@ -1,4 +1,4 @@
-import { HOST } from './room';
+import { socketUrl } from './room';
 
 interface Handlers {
   /** Сколько игроков сейчас в поиске, включая нас. */
@@ -12,8 +12,7 @@ interface Handlers {
  * Переподключения нет: при обрыве игрок видит ошибку и запускает поиск заново.
  */
 export function findOpponent(time: string, h: Handlers): () => void {
-  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  const ws = new WebSocket(`${proto}://${HOST}/parties/lobby/main`);
+  const ws = new WebSocket(socketUrl('/parties/lobby/main'));
   let done = false;
   const stop = () => {
     done = true;

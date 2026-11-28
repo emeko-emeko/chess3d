@@ -27,6 +27,24 @@ interface Handlers {
 
 /** Адрес сервера PartyKit; в продакшене задаётся при сборке через VITE_PARTY_HOST. */
 export const HOST: string = import.meta.env.VITE_PARTY_HOST ?? 'localhost:1999';
+
+/** Адрес сайта: ссылка из приложения должна открываться у соперника в браузере. */
+const SITE = 'https://chess3d-two.vercel.app/';
+/** Так Tauri на Windows называет страницу собранного приложения. */
+const APP_HOSTNAME = 'tauri.localhost';
+
+type Page = Pick<Location, 'protocol' | 'hostname' | 'search' | 'href'>;
+
+/** Адрес WebSocket сервера: в приложении страница по http, но связь с сервером должна быть защищённой. */
+export function socketUrl(path: string, page: Page = location): string {
+  const secure = page.protocol === 'https:' || page.hostname === APP_HOSTNAME;
+  return `${secure ? 'wss' : 'ws'}://${HOST}${path}`;
+}
+
+/** Ссылка-приглашение в текущую комнату. */
+export const inviteLink = (page: Page = location): string =>
+  page.hostname === APP_HOSTNAME ? SITE + page.search : page.href;
+
 const tokenKey = (room: string) => `chess3d-seat:${room}`;
 
 // localStorage может быть недоступен (приватный режим, заблокированные данные сайта): тогда место не сохранится.
@@ -59,13 +77,12 @@ export const newRoomId = () => crypto.randomUUID().slice(0, 8);
  * чтобы вернуться на своё место по той же ссылке. `time` — контроль времени, если комнату создаём мы.
  */
 export function connectRoom(room: string, time: string, h: Handlers) {
-  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   let ws: WebSocket | null = null;
   let closed = false;
   let delay = 1000;
 
   const open = () => {
-    ws = new WebSocket(`${proto}://${HOST}/parties/main/${room}`);
+    ws = new WebSocket(socketUrl(`/parties/main/${room}`));
     ws.onopen = () => {
       delay = 1000;
       h.onStatus('Подключено');

@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Из системных возможностей игре нужен только полный экран",
+  "windows": ["main"],
+  "permissions": ["core:window:allow-is-fullscreen", "core:window:allow-set-fullscreen"]
+}
