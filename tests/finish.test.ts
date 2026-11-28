@@ -105,6 +105,7 @@ describe('оценка позиции', () => {
     const sent: string[] = [];
     const w: WorkerLike = {
       onmessage: null,
+      onerror: null,
       postMessage(line) {
         sent.push(line);
         const reply = (s: string) => queueMicrotask(() => w.onmessage?.({ data: s } as MessageEvent));

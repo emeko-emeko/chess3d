@@ -69,11 +69,15 @@ export function createSetup(onChange: (patch: Partial<Settings>) => void) {
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   return {
-    /** Короткое сообщение под настройками (например, отказ компьютера от ничьей). */
-    say(text: string) {
+    /**
+     * Сообщение под настройками (например, отказ компьютера от ничьей): гаснет само,
+     * а с `sticky` остаётся до следующего сообщения или расчёта.
+     */
+    say(text: string, sticky = false) {
       clearTimeout(timer);
       status.textContent = text;
       status.hidden = false;
+      if (sticky) return;
       timer = setTimeout(() => {
         status.textContent = THINKING;
         status.hidden = !busy;

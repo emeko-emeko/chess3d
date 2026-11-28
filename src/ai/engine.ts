@@ -11,6 +11,7 @@ export interface EngineMove {
 export interface WorkerLike {
   postMessage(line: string): void;
   onmessage: ((e: MessageEvent) => void) | null;
+  onerror: ((e: ErrorEvent) => void) | null;
   terminate(): void;
 }
 
@@ -31,24 +32,48 @@ export function parseScore(line: string): number | null {
   return m[1] === 'cp' ? n : n > 0 ? 100000 : -100000;
 }
 
-/** UCI-обёртка над worker. Ходы считаются по одному: новый запрос ждёт конца предыдущего. */
-export function createEngine(worker: WorkerLike) {
+// shortcut: на сети, где 1,9 МБ грузятся дольше, движок сочтётся сломанным; тогда увеличить
+const READY_TIMEOUT = 30_000;
+
+/**
+ * UCI-обёртка над worker. Ходы считаются по одному: новый запрос ждёт конца предыдущего.
+ * Если движок не загрузился или упал, все запросы отклоняются, а `onFail` вызывается один раз.
+ */
+export function createEngine(worker: WorkerLike, onFail?: () => void) {
   const waiters: Array<(line: string) => void> = [];
   worker.onmessage = (e) => {
     if (typeof e.data !== 'string') return;
     for (const w of [...waiters]) w(e.data);
   };
 
+  let reject!: (err: Error) => void;
+  const dead = new Promise<never>((_, r) => (reject = r));
+  dead.catch(() => {}); // отказ получают запросы; без запросов он не должен считаться необработанным
+  let failed = false;
+  function fail() {
+    if (failed) return;
+    failed = true;
+    reject(new Error('Stockfish не загрузился'));
+    worker.terminate();
+    onFail?.();
+  }
+  worker.onerror = fail;
+  // отсутствие .wasm не даёт никакого события: остаётся только ждать с ограничением
+  const timer = setTimeout(fail, READY_TIMEOUT);
+
   /** Шлёт команды и ждёт строку, на которой `done` вернёт true. */
   const until = (done: (line: string) => boolean) =>
-    new Promise<string>((resolve) => {
-      const w = (line: string) => {
-        if (!done(line)) return;
-        waiters.splice(waiters.indexOf(w), 1);
-        resolve(line);
-      };
-      waiters.push(w);
-    });
+    Promise.race([
+      dead,
+      new Promise<string>((resolve) => {
+        const w = (line: string) => {
+          if (!done(line)) return;
+          waiters.splice(waiters.indexOf(w), 1);
+          resolve(line);
+        };
+        waiters.push(w);
+      }),
+    ]);
 
   const ready = (async () => {
     const uciok = until((l) => l === 'uciok');
@@ -57,9 +82,10 @@ export function createEngine(worker: WorkerLike) {
     const readyok = until((l) => l === 'readyok');
     worker.postMessage('isready');
     await readyok;
+    clearTimeout(timer);
   })();
 
-  let tail: Promise<unknown> = ready;
+  let tail: Promise<unknown> = ready.catch(() => null);
   let cancelled = false;
   let thinking = false;
 
@@ -120,6 +146,6 @@ export function createEngine(worker: WorkerLike) {
 export type Engine = ReturnType<typeof createEngine>;
 
 /** Реальный Stockfish (lite, один поток) из `public/stockfish/`: рядом с .js лежит .wasm. */
-export function createStockfish(): Engine {
-  return createEngine(new Worker(`${import.meta.env.BASE_URL}stockfish/stockfish-19-lite-single.js`));
+export function createStockfish(onFail: () => void): Engine {
+  return createEngine(new Worker(`${import.meta.env.BASE_URL}stockfish/stockfish-19-lite-single.js`), onFail);
 }

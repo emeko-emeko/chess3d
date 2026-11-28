@@ -103,6 +103,13 @@ let engine: Engine | null = null;
 let epoch = 0; // растёт при отмене: ответ устаревшего расчёта игнорируется
 let thinking = false;
 
+/** Движок, а после сбоя новый: сломанный выбрасываем. Сообщение показываем после сброса индикатора расчёта. */
+const stockfish = () =>
+  (engine ??= createStockfish(() => {
+    engine = null;
+    setTimeout(() => setup.say('Компьютер не загрузился. Обновите страницу', true));
+  }));
+
 function stopThinking() {
   epoch++;
   thinking = false;
@@ -120,7 +127,7 @@ async function think() {
   try {
     const level = LEVELS[settings.level];
     const movetime = timeControl() ? movetimeFor(level.movetime, shownTime()[game.turn()]) : level.movetime;
-    move = await (engine ??= createStockfish()).bestMove(game.fen(), { ...level, movetime });
+    move = await stockfish().bestMove(game.fen(), { ...level, movetime });
   } catch (err) {
     console.error('Stockfish:', err);
   }
@@ -197,9 +204,8 @@ const aborted = () => {
 
 /** Сохраняет партию вместе с остатком времени. */
 function save() {
-  if (aborted()) return; // отменённую партию из поиска не храним: она открылась бы вместо локальной
-  // онлайн время хранит сервер; тег в PGN сделал бы нашу копию партии отличной от серверной
-  if (!online && timeControl()) game.setSpent(clock.read());
+  if (online) return; // сетевую партию хранит сервер; здесь она затёрла бы локальную
+  if (timeControl()) game.setSpent(clock.read());
   persist(game);
 }
 // Пока страница закрыта, время не идёт: запоминаем остаток, уходя со страницы.
@@ -280,7 +286,7 @@ async function offerDraw() {
   const plies = game.history().length;
   let score: number | null = null;
   try {
-    score = await (engine ??= createStockfish()).evaluate(fen);
+    score = await stockfish().evaluate(fen);
   } catch (err) {
     console.error('Stockfish:', err);
   }
@@ -336,7 +342,7 @@ function showReview() {
 }
 
 const review = createReview({
-  analyse: (fen) => (engine ??= createStockfish()).analyse(fen),
+  analyse: (fen) => stockfish().analyse(fen),
   cancel: () => engine?.cancel(),
   onChange: showReview,
 });
@@ -388,7 +394,7 @@ document.querySelector('.panel .player')!.before(review.el);
 
 avoid(document.querySelector('.panel')!, document.querySelector('.view-bar')!);
 setup.set(settings);
-if (restore(game)) {
+if (!online && restore(game)) {
   controller.sync();
   clock.reset(game.spent());
 }

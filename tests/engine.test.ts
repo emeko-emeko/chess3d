@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createEngine, parseBestMove, type WorkerLike } from '../src/ai/engine';
 import { LEVELS, movetimeFor } from '../src/ai/levels';
 
@@ -7,6 +7,7 @@ function fakeWorker() {
   const sent: string[] = [];
   const w: WorkerLike & { answer(line: string): void } = {
     onmessage: null,
+    onerror: null,
     postMessage(line) {
       sent.push(line);
       const reply = (s: string) => queueMicrotask(() => w.answer(s));
@@ -33,6 +34,56 @@ describe('parseBestMove', () => {
   it('нет хода и мусор → null', () => {
     expect(parseBestMove('bestmove (none)')).toBeNull();
     expect(parseBestMove('info depth 5')).toBeNull();
+  });
+});
+
+describe('createEngine: движок не загрузился', () => {
+  /** Worker, который ни на что не отвечает: так ведёт себя Stockfish без .wasm. */
+  const mute = () => {
+    const w: WorkerLike = { onmessage: null, onerror: null, postMessage() {}, terminate: vi.fn() };
+    return w;
+  };
+
+  it('ошибка worker: расчёт отклоняется, worker остановлен, onFail вызван один раз', async () => {
+    const w = mute();
+    const onFail = vi.fn();
+    const engine = createEngine(w, onFail);
+    const p = expect(engine.bestMove('A', LEVELS[0])).rejects.toThrow('Stockfish');
+    w.onerror!({} as ErrorEvent);
+    w.onerror!({} as ErrorEvent);
+    await p;
+    await expect(engine.analyse('B')).rejects.toThrow('Stockfish'); // следующий запрос тоже не зависает
+    expect(w.terminate).toHaveBeenCalled();
+    expect(onFail).toHaveBeenCalledTimes(1);
+  });
+
+  it('движок молчит 30 секунд: расчёт отклоняется', async () => {
+    vi.useFakeTimers();
+    try {
+      const engine = createEngine(mute());
+      const p = expect(engine.evaluate('A')).rejects.toThrow('Stockfish');
+      await vi.advanceTimersByTimeAsync(30_000);
+      await p;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('загрузившийся движок через 30 секунд работает дальше', async () => {
+    vi.useFakeTimers();
+    try {
+      const { w } = fakeWorker();
+      const onFail = vi.fn();
+      const engine = createEngine(w, onFail);
+      await vi.advanceTimersByTimeAsync(60_000);
+      const p = engine.bestMove('A', LEVELS[0]);
+      await vi.advanceTimersByTimeAsync(0);
+      w.answer('bestmove a2a3');
+      expect(await p).toEqual({ from: 'a2', to: 'a3', promotion: undefined });
+      expect(onFail).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

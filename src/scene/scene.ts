@@ -29,7 +29,20 @@ export function createScene(container: HTMLElement) {
   const touch = matchMedia('(pointer: coarse)').matches;
   // плотность экрана меняется при переносе окна между мониторами, поэтому читаем её и в resize
   const pixelRatio = () => Math.min(window.devicePixelRatio, touch ? TOUCH_PIXEL_RATIO : MAX_PIXEL_RATIO);
-  const renderer = new THREE.WebGLRenderer({ alpha: true }); // antialias холста не нужен: сглаживается буфер N8AO ниже
+  let renderer: THREE.WebGLRenderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ alpha: true }); // antialias холста не нужен: сглаживается буфер N8AO ниже
+  } catch (err) {
+    // без WebGL играть нечем: объясняем и прерываем запуск
+    const note = document.createElement('p');
+    note.className = 'no-webgl';
+    note.setAttribute('role', 'alert');
+    note.textContent =
+      '3D-графика в этом браузере недоступна. Включите аппаратное ускорение в настройках браузера, ' +
+      'перезапустите его или откройте игру в другом браузере.';
+    container.appendChild(note);
+    throw err;
+  }
   renderer.setPixelRatio(pixelRatio());
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
