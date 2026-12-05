@@ -124,3 +124,19 @@ describe('расчёт партии', () => {
     expect(got).toHaveLength(0);
   });
 });
+
+describe('разбор партии с событиями', () => {
+  const seeded = (seed: number) => () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  it('событие — отдельная позиция без хода', () => {
+    const g = createGame(undefined, seeded(5));
+    g.setEvents(true);
+    for (const m of ['e2e3', 'e7e6', 'd2d3', 'd7d6', 'a2a3', 'a7a6', 'b2b3', 'b7b6', 'h2h3', 'h7h6']) g.move(m.slice(0, 2), m.slice(2, 4));
+    const e = g.events()[0].event;
+    const p = reviewPositions(g.save());
+    const skip = e.kind === 'skip' ? 1 : 0;
+    expect(p).toHaveLength(12);
+    expect(p[11]).toMatchObject({ move: null, fen: e.fen, event: e, ply: 10 + skip });
+    expect(p[10]).toMatchObject({ ply: 10 });
+    expect(p[10].move).not.toBeNull();
+  });
+});

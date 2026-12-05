@@ -7,3 +7,13 @@ export function materialBalance(captured: Record<Color, string[]>): number {
   const sum = (types: string[]) => types.reduce((s, t) => s + (VALUE[t] ?? 0), 0);
   return sum(captured.w) - sum(captured.b);
 }
+
+/** Перевес по фигурам на доске (в режиме событий взятые фигуры уже не показывают силу): >0 белые впереди. */
+export function boardBalance(fen: string): number {
+  let sum = 0;
+  for (const ch of fen.split(' ')[0]) {
+    const v = VALUE[ch.toLowerCase()];
+    if (v) sum += ch === ch.toLowerCase() ? -v : v;
+  }
+  return sum;
+}

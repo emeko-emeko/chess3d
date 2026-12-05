@@ -29,7 +29,10 @@ const label = (time: string) => {
 };
 
 /** Раскрывающийся блок «Найти соперника»: выбор времени, ожидание с числом игроков и отменой. */
+let instances = 0; // у каждого блока своё имя группы радиокнопок: на странице их два (меню и панель)
+
 export function createSearch(onMatch: (room: string) => void) {
+  const group = `search-time-${instances++}`;
   const el = document.createElement('details');
   el.className = 'search';
   // всё содержимое — постоянные строки из этого файла
@@ -40,11 +43,12 @@ export function createSearch(onMatch: (room: string) => void) {
       (c) =>
         `<div class="search-group"><span class="search-category">${svg(c.icon)}${c.name}</span><div class="search-times">` +
         c.times
-          .map((t) => `<label><input type="radio" name="search-time" value="${t}"${t === DEFAULT_TIME ? ' checked' : ''}><span>${label(t)}</span></label>`)
+          .map((t) => `<label><input type="radio" name="${group}" value="${t}"${t === DEFAULT_TIME ? ' checked' : ''}><span>${label(t)}</span></label>`)
           .join('') +
         '</div></div>',
     ).join('') +
-    '</fieldset><button type="button" class="primary">Искать</button></div>' +
+    '</fieldset><label class="search-events"><input type="checkbox" role="switch" name="search-events"><span>Случайные события</span></label>' +
+    '<button type="button" class="primary">Искать</button></div>' +
     '<div class="search-wait" hidden><p role="status"></p><p class="search-count"></p><button type="button" class="secondary">Отмена</button></div>' +
     '<p class="search-error" role="alert" hidden></p>';
 
@@ -67,13 +71,14 @@ export function createSearch(onMatch: (room: string) => void) {
   }
 
   find('.search-pick button').addEventListener('click', () => {
-    const time = find<HTMLInputElement>('input:checked').value;
+    const time = find<HTMLInputElement>('input[type=radio]:checked').value;
+    const events = find<HTMLInputElement>('input[name="search-events"]').checked;
     idle();
     pick.hidden = true;
     wait.hidden = false;
-    title.textContent = `Ищем соперника… ${label(time)}`;
+    title.textContent = `Ищем соперника… ${label(time)}${events ? ', случайные события' : ''}`;
     count.textContent = '';
-    cancel = findOpponent(time, {
+    cancel = findOpponent(time, events, {
       onWaiting: (n) => (count.textContent = `Игроков в поиске: ${n} (вместе с вами)`),
       onMatch: (room) => {
         title.textContent = 'Соперник найден';
@@ -85,7 +90,7 @@ export function createSearch(onMatch: (room: string) => void) {
   });
   find('.search-wait button').addEventListener('click', () => {
     idle();
-    find('input:checked').focus();
+    find('input[type=radio]:checked').focus();
   });
   el.addEventListener('toggle', () => !el.open && idle()); // свернули блок — поиск отменён
 

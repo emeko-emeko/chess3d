@@ -40,11 +40,13 @@ export interface Settings {
   bgAnim: boolean;
   /** Действует с новой партии. */
   time: TimeId;
+  /** Режим «Случайные события»; действует с новой партии. */
+  events: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   mode: 'pvp', side: 'w', human: 'w', level: DEFAULT_LEVEL, sound: true, soundSet: 'wood', theme: 'dark', style: 'classic',
-  coords: true, autoRotate: false, scene: 'none', bgAnim: !reducedMotion(), time: 'none',
+  coords: true, autoRotate: false, scene: 'none', bgAnim: !reducedMotion(), time: 'none', events: false,
 };
 
 const KEY = 'chess3d.settings';
@@ -83,6 +85,7 @@ export function loadSettings(store: Store | null = defaultStore()): Settings {
       scene: SCENE_IDS.find((id) => id === raw?.scene) ?? DEFAULT_SETTINGS.scene,
       bgAnim: typeof raw?.bgAnim === 'boolean' ? raw.bgAnim : DEFAULT_SETTINGS.bgAnim,
       time: TIME_IDS.find((id) => id === raw?.time) ?? DEFAULT_SETTINGS.time,
+      events: raw?.events === true,
     };
   } catch {
     return { ...DEFAULT_SETTINGS };

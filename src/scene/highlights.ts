@@ -6,12 +6,15 @@ export interface HighlightState {
   targets: { to: string; capture: boolean }[];
   last: { from: string; to: string } | null;
   check: string | null;
+  /** Отложенный ход (премув), пока ходит соперник. */
+  premove?: { from: string; to: string }[];
 }
 
 const flat = <T extends THREE.BufferGeometry>(g: T) => g.rotateX(-Math.PI / 2); // из XY в плоскость доски
 const tile = flat(new THREE.PlaneGeometry(SQUARE_SIZE, SQUARE_SIZE));
 const dot = flat(new THREE.CircleGeometry(0.16, 24));
 const ring = flat(new THREE.RingGeometry(0.38, 0.47, 32));
+const circle = flat(new THREE.RingGeometry(0.4, 0.49, 40));
 
 /** onTop: точки и кольца рисуются поверх фигур, чтобы высокая фигура не скрывала цель хода. */
 const mat = (color: number, opacity: number, onTop = false) =>
@@ -21,8 +24,10 @@ const M = {
   last: mat(0xf6e05e, 0.35),
   selected: mat(0xf6e05e, 0.6),
   check: mat(0xe5534b, 0.4), // клетка под свечением (checkGlow) слабее, чтобы не забивать его
+  premove: mat(0x3b82f6, 0.55),
   dot: mat(0x2f9e44, 0.9, true),
   ring: mat(0xe5534b, 0.95, true),
+  drawn: mat(0x2f9e44, 0.8, true), // стрелки и круги, нарисованные игроком
 };
 
 /** Красное свечение под королём при шахе: радиальный градиент, ярче в центре, шире клетки. */
@@ -42,8 +47,29 @@ function checkGlow(): THREE.Mesh {
   return new THREE.Mesh(flat(new THREE.PlaneGeometry(SQUARE_SIZE * 1.5, SQUARE_SIZE * 1.5)), material);
 }
 
+/** Стрелка по центрам клеток: тонкое древко и наконечник, лежит на доске. */
+function arrowGeometry(from: string, to: string) {
+  const a = squareToPosition(from);
+  const b = squareToPosition(to);
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const start = 0.25; // отступ от центра начальной клетки и до конца у конечной
+  const len = Math.hypot(dx, dz) - start - 0.1;
+  const head = 0.38;
+  const shaft = Math.max(len - head, 0.01);
+  const shape = new THREE.Shape();
+  shape.moveTo(0, -0.07).lineTo(shaft, -0.07).lineTo(shaft, -0.22).lineTo(len, 0).lineTo(shaft, 0.22).lineTo(shaft, 0.07).lineTo(0, 0.07).closePath();
+  const mesh = new THREE.Mesh(flat(new THREE.ShapeGeometry(shape)), M.drawn);
+  const k = start / Math.hypot(dx, dz);
+  mesh.position.set(a.x + dx * k, BOARD_TOP + 0.02, a.z + dz * k);
+  mesh.rotation.y = Math.atan2(-dz, dx);
+  mesh.renderOrder = 5;
+  return mesh;
+}
+
 export function createHighlights() {
   const group = new THREE.Group();
+  const drawn = new THREE.Group(); // стрелки игрока переживают `set`
   const glow = checkGlow();
 
   function put(geo: THREE.BufferGeometry, material: THREE.Material, square: string, lift: number, order: number) {
@@ -56,6 +82,7 @@ export function createHighlights() {
 
   function set(s: HighlightState) {
     group.clear(); // геометрии и материалы общие, освобождать нечего
+    group.add(drawn);
     if (s.last) {
       put(tile, M.last, s.last.from, 0, 1);
       put(tile, M.last, s.last.to, 0, 1);
@@ -67,11 +94,31 @@ export function createHighlights() {
       glow.renderOrder = 2;
       group.add(glow);
     }
+    for (const p of s.premove ?? []) {
+      put(tile, M.premove, p.from, 0.003, 3);
+      put(tile, M.premove, p.to, 0.003, 3);
+    }
     if (s.selected) put(tile, M.selected, s.selected, 0.004, 3);
     for (const t of s.targets) put(t.capture ? ring : dot, t.capture ? M.ring : M.dot, t.to, 0.006, 4);
   }
 
-  return { group, set };
+  /** Стрелки и круги игрока; `from === to` — круг на клетке. */
+  function draw(list: { from: string; to: string }[]) {
+    for (const m of drawn.children) if (m instanceof THREE.Mesh && m.geometry !== circle) m.geometry.dispose(); // стрелки создаются заново
+    drawn.clear();
+    for (const { from, to } of list) {
+      if (from === to) {
+        const m = new THREE.Mesh(circle, M.drawn);
+        const { x, z } = squareToPosition(from);
+        m.position.set(x, BOARD_TOP + 0.02, z);
+        m.renderOrder = 5;
+        drawn.add(m);
+      } else drawn.add(arrowGeometry(from, to));
+    }
+  }
+  group.add(drawn);
+
+  return { group, set, draw };
 }
 
 export type Highlights = ReturnType<typeof createHighlights>;

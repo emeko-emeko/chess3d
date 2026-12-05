@@ -17,8 +17,14 @@ export function parseTimeControl(id: string | null): TimeControl | null {
 }
 
 /** Остаток времени сторон; `plies` — сколько полуходов сделано (первый ход белых). */
-export function remaining(tc: TimeControl, spent: Record<Color, number>, plies: number): Record<Color, number> {
-  const left = (c: Color, moves: number) => Math.max(0, tc.base + tc.inc * moves - spent[c]);
+export function remaining(
+  tc: TimeControl,
+  spent: Record<Color, number>,
+  plies: number,
+  odds: Record<Color, number> = { w: 0, b: 0 }, // фора по времени: дополнительные мс стороне
+  skipped: Record<Color, number> = { w: 0, b: 0 }, // пропущенные из-за события ходы: добавка за них не начисляется
+): Record<Color, number> {
+  const left = (c: Color, moves: number) => Math.max(0, tc.base + odds[c] + tc.inc * (moves - skipped[c]) - spent[c]);
   return { w: left('w', Math.ceil(plies / 2)), b: left('b', Math.floor(plies / 2)) };
 }
 

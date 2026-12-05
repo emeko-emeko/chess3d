@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { createPieces, START_FEN } from '../src/scene/pieces';
+import { createAnimator } from '../src/scene/animator';
+import { animateEvent, createPieces, START_FEN } from '../src/scene/pieces';
 import { BOARD_TOP, SQUARE_SIZE, squareToPosition } from '../src/scene/squares';
 
 describe('фигуры на доске', () => {
@@ -40,4 +41,33 @@ describe('фигуры на доске', () => {
       expect(box.max.z).toBeLessThanOrEqual(z + half);
     },
   );
+});
+
+describe('анимация события', () => {
+  async function run(e: Parameters<typeof animateEvent>[2]) {
+    const root = createPieces(START_FEN);
+    const animator = createAnimator();
+    const done = animateEvent(root, animator, e);
+    for (let i = 0; i < 100; i++) {
+      animator.update(0.1);
+      await Promise.resolve();
+    }
+    await done;
+    return { count: root.children.length, typeAt: (s: string) => root.children.find((c) => c.name === s)?.userData.type };
+  }
+
+  it('обмен местами', async () => {
+    const r = await run({ moves: [{ from: 'd1', to: 'e2' }, { from: 'e2', to: 'd1' }] });
+    expect([r.typeAt('e2'), r.typeAt('d1'), r.count]).toEqual(['q', 'p', 32]);
+  });
+
+  it('прыжок на пустую клетку', async () => {
+    const r = await run({ moves: [{ from: 'a1', to: 'd4' }] });
+    expect([r.typeAt('d4'), r.typeAt('a1'), r.count]).toEqual(['r', undefined, 32]);
+  });
+
+  it('замена фигуры', async () => {
+    const r = await run({ moves: [], morph: { square: 'b1', type: 'r' } });
+    expect([r.typeAt('b1'), r.count]).toEqual(['r', 32]);
+  });
 });

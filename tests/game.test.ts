@@ -5,6 +5,22 @@ const targets = (g: ReturnType<typeof createGame>, sq: string) =>
   g.legalMoves(sq).map((t) => t.to).sort();
 
 describe('game', () => {
+  it('premoveTargets: очередь премувов считает позицию после предыдущих', () => {
+    const g = createGame();
+    g.move('e2', 'e4'); // ходят чёрные; белые ставят премувы
+    const q = [{ from: 'g1', to: 'f3' }];
+    expect(g.premoveTargets('g1', q)).toEqual([]); // конь уже ушёл
+    expect(g.premoveTargets('f3', q).map((t) => t.to)).toContain('g5');
+    expect(g.premoveTargets('f3', [{ from: 'g1', to: 'a5' }])).toEqual([]); // нелегальная очередь
+  });
+
+  it('premoveTargets: ходы фигуры не в свою очередь, чужие фигуры и своя очередь не считаются', () => {
+    const g = createGame();
+    g.move('e2', 'e4'); // теперь ходят чёрные
+    expect(g.premoveTargets('g1').map((t) => t.to).sort()).toEqual(['e2', 'f3', 'h3']);
+    expect(g.premoveTargets('g8')).toEqual([]);
+  });
+
   it('легальные ходы пешки и коня из начальной позиции', () => {
     const g = createGame();
     expect(targets(g, 'e2')).toEqual(['e3', 'e4']);

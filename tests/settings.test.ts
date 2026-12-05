@@ -20,7 +20,7 @@ describe('настройки', () => {
     const store = fakeStore();
     const s = {
       mode: 'cpu', side: 'random', human: 'b', level: 3, sound: false, soundSet: 'soft', theme: 'light', style: 'marble',
-      coords: false, autoRotate: true, scene: 'space', bgAnim: false, time: '180+2',
+      coords: false, autoRotate: true, scene: 'space', bgAnim: false, time: '180+2', events: true,
     } as const;
     saveSettings(s, store);
     expect(loadSettings(store)).toEqual(s);
@@ -54,5 +54,10 @@ describe('настройки', () => {
     const broken = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('quota'); } };
     expect(loadSettings(broken)).toEqual(DEFAULT_SETTINGS);
     expect(() => saveSettings(DEFAULT_SETTINGS, broken)).not.toThrow();
+  });
+
+  it('events: только настоящее true', () => {
+    expect(loadSettings(fakeStore('{"events":"yes"}')).events).toBe(false);
+    expect(loadSettings(fakeStore('{}')).events).toBe(false);
   });
 });

@@ -1,7 +1,7 @@
 import type { Color, MoveResult, Outcome } from '../game/game';
 import type { SoundSetId } from '../game/settings';
 
-export type SoundKind = 'move' | 'capture' | 'castle' | 'check' | 'promote' | 'win' | 'lose' | 'draw';
+export type SoundKind = 'move' | 'capture' | 'castle' | 'check' | 'promote' | 'event' | 'win' | 'lose' | 'draw';
 
 /** Звук хода: шах важнее остального, дальше превращение, рокировка, взятие. Мат обрабатывается через `endSound`. */
 export const soundKind = (m: Pick<MoveResult, 'san' | 'captured' | 'rook' | 'promotion'>): SoundKind =>
@@ -100,6 +100,8 @@ const WOOD: Record<SoundKind, Voice> = {
   castle: all(MOVE, after(0.14, knock(900, 0.05, 0.9, 150, 0.5))),
   check: all(MOVE, note(1320, 0.03, 0.18, 0.12, 'sine')),
   promote: all(MOVE, ...[784, 988, 1175, 1568].map((hz, i) => note(hz, 0.08 + i * 0.07, 0.2, 0.13))),
+  // случайное событие: переливающийся колокольчик, непохожий на звук хода
+  event: all(...[523, 784, 659, 1047].map((hz, i) => note(hz, i * 0.07, 0.3, 0.14, 'sine'))),
   ...ENDINGS,
 };
 
@@ -111,6 +113,7 @@ const SOFT: Record<SoundKind, Voice> = {
   castle: all(SOFT_MOVE, after(0.13, knock(380, 0.06, 0.5, 125, 0.5))),
   check: all(SOFT_MOVE, note(1760, 0.03, 0.35, 0.1, 'sine'), note(2637, 0.03, 0.2, 0.04, 'sine')),
   promote: all(SOFT_MOVE, ...[659, 784, 988, 1319].map((hz, i) => note(hz, 0.08 + i * 0.07, 0.25, 0.1, 'sine'))),
+  event: all(...[440, 659, 554, 880].map((hz, i) => note(hz, i * 0.08, 0.35, 0.1, 'sine'))),
   ...ENDINGS,
 };
 

@@ -79,6 +79,7 @@ export function createEngine(worker: WorkerLike, onFail?: () => void) {
     const uciok = until((l) => l === 'uciok');
     worker.postMessage('uci');
     await uciok;
+    worker.postMessage('setoption name UCI_Chess960 value true'); // рокировка 960 и обычная: король ходит на свою ладью
     const readyok = until((l) => l === 'readyok');
     worker.postMessage('isready');
     await readyok;

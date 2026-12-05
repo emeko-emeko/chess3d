@@ -1,14 +1,18 @@
 // Разбор партии: позиции, оценки и пометки ходов. Движок подставляется снаружи, о сцене модуль не знает.
-import { Chess } from 'chess.js';
 import type { EngineMove } from '../ai/engine';
-import type { Color, Outcome } from './game';
+import type { GameEvent } from './events';
+import { createGame, positionStatus, type Color, type Outcome } from './game';
 
 export interface ReviewPosition {
   fen: string;
   /** Ход, который привёл к позиции; у начальной null. */
-  move: { from: string; to: string; san: string; color: Color; promotion?: string } | null;
+  move: { from: string; to: string; san: string; color: Color; promotion?: string; raw: { from: string; to: string } } | null;
   /** Взятые к этому моменту фигуры по цвету взявшего. */
   captured: Record<Color, string[]>;
+  /** Номер в списке ходов (`history()`) с 1; у начальной позиции 0. Событие делит номер с вызвавшим ходом, пропуск занимает следующий. */
+  ply: number;
+  /** Событие режима «Случайные события»: у такой позиции `move` равен null. */
+  event?: GameEvent;
 }
 
 export interface Evaluation {
@@ -28,20 +32,25 @@ const LOSS: Array<[number, Mark]> = [[15, '??'], [10, '?'], [5, '?!']];
 const RULE_DRAWS = ['stalemate', 'repetition', 'insufficient', 'fifty', 'draw'];
 
 export function reviewPositions(pgn: string): ReviewPosition[] {
-  const chess = new Chess();
-  chess.loadPgn(pgn);
-  const moves = chess.history({ verbose: true });
+  const game = createGame(undefined, null);
+  if (!game.load(pgn)) throw new Error('Не удалось прочитать партию');
+  const steps = game.steps();
   const captured: Record<Color, string[]> = { w: [], b: [] };
   const copy = () => ({ w: [...captured.w], b: [...captured.b] });
-  const start: ReviewPosition = { fen: moves[0]?.before ?? chess.fen(), move: null, captured: copy() };
-  return [
-    start,
-    ...moves.map((m) => {
-      if (m.captured) captured[m.color].push(m.captured);
-      const { from, to, san, color, promotion } = m;
-      return { fen: m.after, move: { from, to, san, color, promotion }, captured: copy() };
-    }),
-  ];
+  const out: ReviewPosition[] = [{ fen: steps[0]?.before ?? game.fen(), move: null, captured: copy(), ply: 0 }];
+  let n = 0;
+  for (const step of steps) {
+    if (step.type === 'move') {
+      const m = step.move;
+      if (m.captured) captured[m.color].push(m.captured.type);
+      const { from, to, san, color, promotion, raw } = m;
+      out.push({ fen: step.after, move: { from, to, san, color, promotion, raw }, captured: copy(), ply: ++n });
+    } else {
+      const event = step.entry.event;
+      out.push({ fen: step.after, move: null, captured: copy(), ply: event.kind === 'skip' ? ++n : n, event });
+    }
+  }
+  return out;
 }
 
 /** Шансы белых на победу в процентах по оценке позиции. */
@@ -51,10 +60,11 @@ export const winChance = (score: number) => 100 / (1 + Math.exp(-0.00368208 * sc
 export function markMove(
   before: Evaluation,
   after: Evaluation,
-  move: { from: string; to: string; color: Color; promotion?: string },
+  move: { from: string; to: string; color: Color; promotion?: string; raw?: { from: string; to: string } },
 ): Mark | null {
   const b = before.best;
-  if (b && b.from === move.from && b.to === move.to && b.promotion === move.promotion) return null;
+  const played = move.raw ?? move; // движок называет рокировку ходом короля на свою ладью
+  if (b && b.from === played.from && b.to === played.to && b.promotion === move.promotion) return null;
   const loss = (winChance(before.score) - winChance(after.score)) * (move.color === 'w' ? 1 : -1);
   return LOSS.find(([min]) => loss >= min)?.[1] ?? null;
 }
@@ -66,11 +76,11 @@ export function formatScore(score: number): string {
 
 /** Оценка без движка для мата и ничьей по правилам; null — считать движком. */
 function finalScore(fen: string, isLast: boolean, outcome: Outcome): number | null {
-  const chess = new Chess(fen);
-  if (chess.isCheckmate()) return chess.turn() === 'w' ? -MATE_SCORE : MATE_SCORE;
+  const status = positionStatus(fen);
+  if (status.checkmate) return status.turn === 'w' ? -MATE_SCORE : MATE_SCORE;
   // повторение и правило 50 ходов по одной позиции не видны: берём из итога партии
   if (isLast && outcome.over && RULE_DRAWS.includes(outcome.reason)) return 0;
-  return chess.isStalemate() || chess.isInsufficientMaterial() ? 0 : null;
+  return status.stalemate || status.insufficient ? 0 : null;
 }
 
 /** Считает позиции по порядку и отдаёт оценки по мере готовности; останавливается, когда `alive` вернёт false. */

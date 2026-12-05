@@ -5,6 +5,9 @@ import { applyTheme, BACKGROUND } from './ui/theme';
 import { createStockfish, type Engine } from './ai/engine';
 import { LEVELS, movetimeFor } from './ai/levels';
 import { createGame, type Color } from './game/game';
+import { eventSquares, eventText } from './game/events';
+import { boardBalance } from './game/material';
+import { createEventBanner } from './ui/eventbanner';
 import { createClock, parseTimeControl, remaining, TIME_IDS } from './game/clock';
 import { closePromotion } from './ui/promotion';
 import { loadSettings, resolveHuman, saveSettings, type Settings } from './game/settings';
@@ -20,6 +23,11 @@ import { createViewBar } from './ui/views';
 import { createInvite } from './ui/invite';
 import { createReview } from './ui/review';
 import { createSearch } from './ui/search';
+import { createMenu } from './ui/menu';
+import { handicapFen } from './game/handicap';
+import { fen960, POSITIONS_960 } from './game/chess960';
+import { checkPosition, createEditor } from './ui/editor';
+import { createImportDialog } from './ui/importDialog';
 import { FIRST_MOVE_MS, matchTime } from './game/match';
 import { connectRoom, inviteLink, newRoomId, roomIdFromUrl, type RoomState } from './net/room';
 import { setupApp } from './ui/app';
@@ -28,7 +36,10 @@ import { createBackdrops } from './scenes';
 const { scene, rig, camera, renderer, pieces, highlights, animator, tray, finale, wake, setBackground, avoid, onFrame, labels, roomEnvironment, plainBackground } =
   createScene(document.body);
 rig.watchView(createViewBar((id) => rig.setView(id)).setActive);
-const game = createGame();
+// Онлайн: адрес `?room=...`. События разыгрывает сервер, браузер получает их вместе с состоянием.
+const roomId = roomIdFromUrl();
+const online = roomId !== null;
+const game = createGame(undefined, online ? null : Math.random);
 const settings = loadSettings();
 const clock = createClock();
 // Контроль времени текущей партии. В онлайне его и потраченное время присылает сервер.
@@ -36,7 +47,7 @@ const timeControl = () => parseTimeControl(game.timeControl());
 /** Что показывают часы: остаток в партии на время, иначе потраченное. */
 const shownTime = (): Record<Color, number> => {
   const tc = timeControl();
-  return tc ? remaining(tc, clock.read(), game.history().length) : clock.read();
+  return tc ? remaining(tc, clock.read(), game.history().length, game.timeOdds(), game.skipped()) : clock.read();
 };
 const backdrops = createBackdrops({
   renderer, scene, wake, roomEnvironment, plainBackground,
@@ -46,9 +57,7 @@ onFrame(backdrops.update);
 void backdrops.set(settings.scene, false);
 const sounds = createSounds();
 
-// Онлайн: адрес `?room=...`. Место и состояние приходят с сервера, локальная партия их повторяет.
-const roomId = roomIdFromUrl();
-const online = roomId !== null;
+// Место и состояние онлайн-партии приходят с сервера, локальная партия их повторяет.
 let seat: Color | null = null;
 let link: ReturnType<typeof connectRoom> | null = null;
 let lastState: RoomState | null = null;
@@ -140,10 +149,10 @@ async function think() {
 
 /** Настройки для списков панели: онлайн «Время» показывает контроль комнаты. */
 const shownSettings = (): Settings =>
-  online ? { ...settings, time: TIME_IDS.find((id) => id === game.timeControl()) ?? 'none' } : settings;
+  online ? { ...settings, time: TIME_IDS.find((id) => id === game.timeControl()) ?? 'none', events: game.eventsOn() } : settings;
 
 function applySettings(patch: Partial<Settings>) {
-  if (online && ('mode' in patch || 'side' in patch || 'level' in patch || 'time' in patch)) {
+  if (online && ('mode' in patch || 'side' in patch || 'level' in patch || 'time' in patch || 'events' in patch)) {
     setup.say('Вы в онлайн-партии: режим, сторону и время не сменить. Нажмите «Выйти» вверху панели');
     return setup.set(shownSettings());
   }
@@ -158,6 +167,7 @@ function applySettings(patch: Partial<Settings>) {
     if (game.history().length) setup.say('Новое время начнёт действовать с новой партии');
     else showState();
   }
+  if ('events' in patch && game.history().length) setup.say('Случайные события начнут действовать с новой партии');
   if (!('mode' in patch || 'side' in patch || 'level' in patch)) return; // звук и оформление партию не трогают
   if (!review.view()) stopThinking(); // в разборе движок занят его расчётом, а компьютер не ходит
   if (patch.mode || patch.side) faceHuman();
@@ -219,7 +229,10 @@ const showState = () => {
   const moves = game.history();
   if (!moves.length && !game.outcome().over) {
     clock.reset(); // новая партия (своя или с сервера)
-    if (!online) game.setTimeControl(settings.time);
+    if (!online) {
+      game.setTimeControl(settings.time);
+      game.setEvents(settings.events);
+    }
   }
   // на контроле времени часы стоят до первого хода белых
   const waiting = !!timeControl() && !moves.length;
@@ -230,6 +243,8 @@ const showState = () => {
     bottom: (online ? seat : vsCpu() ? settings.human : null) ?? 'w',
     canUndo: !timeControl(),
     review: shown,
+    notes: Object.fromEntries(game.events().map((e) => [e.ply, eventText(e.event)])),
+    lead: game.eventsOn() ? boardBalance(shown ? shown.position.fen : game.fen()) : undefined, // взятые фигуры при событиях силу не показывают
   });
   tickClock();
   if (tray.set(shown ? shown.position.captured : captured)) wake();
@@ -298,11 +313,15 @@ async function offerDraw() {
   setup.say('Компьютер отклонил ничью');
   void think();
 }
+let editor: ReturnType<typeof createEditor> | null = null;
+const banner = createEventBanner();
 const controller = createController({
   dom: renderer.domElement, camera, pieces, animator, highlights, game,
   isHuman: humanTurn,
   toTray: (type, color) => tray.reserve(color === 'w' ? 'b' : 'w', type), // взял противоположный цвет
+  premove: () => (online ? !!seat : vsCpu()),
   onSettled: () => {
+    if (controller.firePremove()) return; // думать компьютеру снова будем после этого хода
     // вдвоём за одним экраном: доска поворачивается к тому, кто ходит
     if (settings.autoRotate && !online && !vsCpu() && !game.outcome().over) rig.setView(game.turn() === 'w' ? 'white' : 'black');
     void think();
@@ -316,6 +335,13 @@ const controller = createController({
     showState(); // сначала переключаются часы, потом сохранение
     save();
   },
+  disabled: () => !!editor?.active,
+  onEvent: ({ event }) => {
+    banner.show(eventText(event));
+    playSound('event');
+  },
+  reducedMotion: () => matchMedia('(prefers-reduced-motion: reduce)').matches,
+  instant: () => (timeControl()?.base ?? Infinity) <= 60_000, // буллет (минута и меньше)
   canMove: () => {
     checkFlag();
     return !game.outcome().over;
@@ -334,7 +360,7 @@ function showReview() {
     controller.preview(fen, {
       selected: best?.from ?? null,
       targets: best ? at.legalMoves(best.from).filter((t) => t.to === best.to) : [],
-      last: move,
+      last: shown.position.event ? eventSquares(shown.position.event) : move,
       check: at.checkSquare(),
     });
   }
@@ -350,10 +376,42 @@ const review = createReview({
 
 function openReview() {
   if (!game.outcome().over) return;
+  banner.clear();
   finaleToken++; // убираем эффекты конца партии: на доске будут позиции из разбора
   finale.clear();
   overlay.clear();
   review.open(game.save(), game.outcome());
+}
+
+/** Новая партия (с позиции `fen`, если она есть); `extra` — доп. настройка партии до расстановки. */
+function beginFrom(mode: Settings['mode'], fen: string | null, extra?: () => void): boolean {
+  applySettings({ mode });
+  if (!newGame()) return false;
+  stopThinking(); // newGame уже запустил расчёт для начальной позиции
+  if (fen) game.reset(fen);
+  game.setTimeControl(settings.time);
+  game.setEvents(settings.events);
+  extra?.();
+  controller.sync();
+  faceHuman();
+  showState();
+  save();
+  void think();
+  return true;
+}
+
+function newGame(): boolean {
+  review.close();
+  banner.clear();
+  if (!controller.reset()) return false;
+  stopThinking();
+  if (settings.side === 'random') {
+    settings.human = resolveHuman('random'); // в каждой новой партии жребий заново
+    saveSettings(settings);
+  }
+  faceHuman();
+  void think();
+  return true;
 }
 
 const setup = createSetup(applySettings);
@@ -369,21 +427,14 @@ const panel = createPanel(
     if (!controller.undo()) return;
     stopThinking();
     // против компьютера откатываем до своего хода: ход человека и ответ компьютера
-    if (vsCpu() && game.turn() !== settings.human) controller.undo();
+    while (vsCpu() && game.turn() !== settings.human && controller.undo()); // после события ходов может быть больше двух
+    banner.clear();
     void think();
   },
   () => {
     if (online) return setup.say('В онлайн-партии новая партия недоступна');
     if (!confirm('Начать новую партию? Текущая будет потеряна.')) return;
-    review.close();
-    if (!controller.reset()) return;
-    stopThinking();
-    if (settings.side === 'random') {
-      settings.human = resolveHuman('random'); // в каждой новой партии жребий заново
-      saveSettings(settings);
-    }
-    faceHuman();
-    void think();
+    newGame();
   },
   setup.el,
   resign,
@@ -422,7 +473,8 @@ function renderInfo() {
     : aborted()
       ? 'Нажмите «Выйти», чтобы искать снова'
       : !game.history().length && !game.outcome().over ? `Первый ход нужно сделать за ${FIRST_MOVE_MS / 1000} секунд` : '';
-  infoText.textContent = [who, opp, status, hint].filter(Boolean).join('. ') + '.';
+  const events = game.eventsOn() ? 'случайные события включены' : '';
+  infoText.textContent = [who, opp, events, status, hint].filter(Boolean).join('. ') + '.';
 }
 
 /** Состояние от сервера: подтягиваем партию, если она отличается от локальной (свой ход приходит эхом). */
@@ -430,9 +482,26 @@ function applyRemote(s: RoomState) {
   const wasOver = game.outcome().over;
   if (s.pgn !== game.save()) {
     review.close(); // партия на сервере другая: разбор прежней не к месту
+    const prev = game.history();
+    const prevEvents = game.events().length;
     if (s.pgn) game.load(s.pgn);
     else game.reset();
-    controller.sync();
+    const now = game.history();
+    const added = now.slice(prev.length);
+    const steps = game.steps();
+    const tail = steps.at(-1);
+    const moveStep = [...steps].reverse().find((x) => x.type === 'move');
+    // ровно один новый ход соперника (и, может быть, событие после него): показываем его, а не просто ставим позицию
+    const one =
+      moveStep?.type === 'move' && added.filter((m) => m !== '—').length === 1 && prev.every((m, i) => m === now[i]) && moveStep.move.san === added[0];
+    if (one) {
+      playSound(soundKind(moveStep.move));
+      const event = tail?.type === 'event' ? tail.entry : undefined;
+      void controller.showRemote(moveStep.move, event).then((ok) => ok || controller.sync()); // ввод был занят: без анимации
+    } else if (tail?.type === 'event' && game.events().length === prevEvents + 1 && added.every((m) => m === '—')) {
+      // наш ход вызвал событие: ход уже на доске, показываем только событие
+      void controller.showRemote(null, tail.entry).then((ok) => ok || controller.sync());
+    } else controller.sync();
   }
   lastState = s;
   remoteDraw = s.drawOffer;
@@ -448,6 +517,10 @@ function applyRemote(s: RoomState) {
   if (s.drawOffer && s.drawOffer !== seat) setup.say('Соперник предлагает ничью: нажмите «Ничья», чтобы принять');
   renderInfo();
 }
+
+// Расстановка 960 от создателя комнаты: `?room=…&c960=N`
+const n960 = Number(new URLSearchParams(location.search).get('c960') ?? NaN);
+const start960 = Number.isInteger(n960) && n960 >= 0 && n960 < POSITIONS_960 ? fen960(n960) : undefined;
 
 if (online) {
   // Заметная плашка вверху панели: видно, что партия онлайн, и есть выход в обычный режим
@@ -477,7 +550,7 @@ if (online) {
       status = t;
       renderInfo();
     },
-  });
+  }, start960, settings.events);
 } else {
   const start = document.createElement('button');
   start.className = 'online-start';
@@ -490,6 +563,103 @@ if (online) {
 }
 
 setupApp();
+
+if (!online) {
+  const unfinished = () => game.history().length > 0 && !game.outcome().over;
+  /** Текст из окна импорта: PGN открывается в разборе, FEN начинает партию вдвоём. null — принято. */
+  const importText = (raw: string): string | null => {
+    const text = raw.trim();
+    if (!text) return 'Вставьте запись партии или позицию';
+    const probe = createGame();
+    const isPgn = probe.load(text) && probe.history().length > 0;
+    const isFen = !isPgn && text.includes('/') && !text.includes('.');
+    if (!isPgn && !isFen) return 'Не удалось прочитать запись. Нужен PGN с ходами или FEN';
+    if (isFen && checkPosition(text)) return checkPosition(text);
+    if (unfinished() && !confirm('Заменить текущую партию? Она будет потеряна.')) return '';
+    finaleToken++; // убираем эффекты конца прежней партии
+    finale.clear();
+    overlay.clear();
+    review.close();
+    if (isFen) {
+      if (!beginFrom('pvp', text)) return 'Не удалось начать партию: доска занята';
+    } else {
+      applySettings({ mode: 'pvp' });
+      stopThinking();
+      game.load(text);
+      game.setTimeControl('none'); // часы из чужой партии не нужны
+      controller.sync();
+      faceHuman();
+      showState();
+      save();
+      review.open(game.save(), game.outcome());
+    }
+    menu.close();
+    return null;
+  };
+  const importer = createImportDialog(importText);
+  const menu = createMenu({
+    canContinue: unfinished,
+    onNew: (mode) => {
+      if (unfinished() && !confirm('Начать новую партию? Текущая будет потеряна.')) return;
+      applySettings({ mode });
+      if (newGame()) menu.close();
+    },
+    onOpening: (mode, opening) => {
+      if (unfinished() && !confirm('Начать новую партию? Текущая будет потеряна.')) return;
+      applySettings({ mode });
+      if (!newGame()) return;
+      stopThinking(); // newGame уже запустил расчёт для начальной позиции
+      game.setTimeControl(settings.time); // ходы дебюта уже в истории: showState время не поставит
+      game.setEvents(settings.events);
+      for (const san of opening.moves) game.moveSan(san);
+      controller.sync();
+      faceHuman();
+      showState();
+      save();
+      void think();
+      menu.close();
+    },
+    onHandicap: (mode, odds) => {
+      if (unfinished() && !confirm('Начать новую партию? Текущая будет потеряна.')) return;
+      const withTime = () => odds.time && settings.time !== 'none' && game.setTimeOdds(odds.time.color, odds.time.seconds);
+      if (beginFrom(mode, odds.piece ? handicapFen(odds.piece) : null, withTime)) menu.close();
+    },
+    onImport: () => importer.open(),
+    on960: (mode, n) => {
+      if (mode === 'link') {
+        location.href = `${location.pathname}?room=${newRoomId()}&c960=${n}`;
+        return;
+      }
+      if (unfinished() && !confirm('Начать новую партию? Текущая будет потеряна.')) return;
+      if (!beginFrom(mode, fen960(n))) return;
+      menu.close();
+      setup.say(`Шахматы 960, расстановка № ${n}`);
+    },
+    onEditor: () => {
+      menu.close();
+      editor!.open(game.fen());
+    },
+    onLink: () => {
+      location.href = `${location.pathname}?room=${newRoomId()}`;
+    },
+    onMatch: (room) => {
+      location.href = `${location.pathname}?room=${encodeURIComponent(room)}`;
+    },
+  });
+  editor = createEditor({
+    dom: renderer.domElement,
+    camera,
+    onChange: (fen) => controller.preview(fen, { selected: null, targets: [], last: null, check: null }),
+    onPlay: (mode, fen) => {
+      if (unfinished() && !confirm('Начать новую партию? Текущая будет потеряна.')) return;
+      if (!beginFrom(mode, fen)) return;
+      editor!.close(); // вернёт доску к партии, уже с новой позицией
+    },
+    onClose: () => controller.sync(),
+  });
+  avoid(editor.el); // доска вписывается левее панели конструктора
+  menu.open(true);
+}
 
 // ВРЕМЕННО: витрина финалов и звуков по адресу ?showcase. Удалить вместе с src/ui/showcase.ts.
 if (new URLSearchParams(location.search).has('showcase')) {

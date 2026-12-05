@@ -74,9 +74,9 @@ export const newRoomId = () => crypto.randomUUID().slice(0, 8);
 
 /**
  * Подключение к комнате с переподключением. Токен места хранится отдельно для каждой комнаты,
- * чтобы вернуться на своё место по той же ссылке. `time` — контроль времени, если комнату создаём мы.
+ * чтобы вернуться на своё место по той же ссылке. `time` и `start` (FEN расстановки 960) — если комнату создаём мы.
  */
-export function connectRoom(room: string, time: string, h: Handlers) {
+export function connectRoom(room: string, time: string, h: Handlers, start?: string, events = false) {
   let ws: WebSocket | null = null;
   let closed = false;
   let delay = 1000;
@@ -86,7 +86,7 @@ export function connectRoom(room: string, time: string, h: Handlers) {
     ws.onopen = () => {
       delay = 1000;
       h.onStatus('Подключено');
-      ws?.send(JSON.stringify({ type: 'join', token: readToken(room) ?? undefined, time }));
+      ws?.send(JSON.stringify({ type: 'join', token: readToken(room) ?? undefined, time, start, events }));
     };
     ws.onmessage = (e) => {
       let m: { type: string; [k: string]: unknown };
@@ -105,7 +105,7 @@ export function connectRoom(room: string, time: string, h: Handlers) {
         // Токен устарел (комната пересоздана): забываем его и садимся заново.
         if (error === 'Место не найдено') {
           writeToken(room, null);
-          ws?.send(JSON.stringify({ type: 'join', time }));
+          ws?.send(JSON.stringify({ type: 'join', time, start, events }));
           return;
         }
         h.onError(error);

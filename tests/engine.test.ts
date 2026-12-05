@@ -94,7 +94,7 @@ describe('createEngine', () => {
     const p = engine.bestMove('FEN-1', LEVELS[1]);
     await tick();
     expect(sent).toEqual([
-      'uci', 'isready',
+      'uci', 'setoption name UCI_Chess960 value true', 'isready',
       `setoption name Skill Level value ${LEVELS[1].skill}`,
       'position fen FEN-1',
       `go movetime ${LEVELS[1].movetime}`,

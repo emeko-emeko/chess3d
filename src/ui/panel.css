@@ -87,6 +87,7 @@
   padding: 0 8px;
   border-bottom: 1px solid var(--ui-hairline);
 }
+.sheet li.event { display: block; padding: 4px 8px; color: var(--ui-accent); font: 400 13px/1.35 var(--ui-font); }
 .sheet li.last { background: var(--ui-raised); border-radius: 6px; border-bottom-color: transparent; }
 .sheet .n { color: var(--ui-text-3); }
 
@@ -333,3 +334,6 @@
   .panel[data-collapsed] > :not(.fold) { display: none !important; }
   .panel[data-collapsed] .fold { margin-bottom: 0; }
 }
+
+.search-events { display: flex; align-items: center; gap: 8px; min-height: 44px; font: 500 14px/1.2 var(--ui-font); color: var(--ui-text); cursor: pointer; }
+.search-events input { width: 20px; height: 20px; accent-color: var(--ui-accent); }

@@ -11,14 +11,14 @@ interface Handlers {
  * Ставит в очередь поиска соперника. Возвращает отмену: закрытие соединения убирает из очереди.
  * Переподключения нет: при обрыве игрок видит ошибку и запускает поиск заново.
  */
-export function findOpponent(time: string, h: Handlers): () => void {
+export function findOpponent(time: string, events: boolean, h: Handlers): () => void {
   const ws = new WebSocket(socketUrl('/parties/lobby/main'));
   let done = false;
   const stop = () => {
     done = true;
     ws.close();
   };
-  ws.onopen = () => ws.send(JSON.stringify({ type: 'find', time }));
+  ws.onopen = () => ws.send(JSON.stringify({ type: 'find', time, events }));
   ws.onmessage = (e) => {
     let m: { type?: string; count?: number; room?: string; error?: string };
     try {

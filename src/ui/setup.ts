@@ -35,6 +35,7 @@ export function createSetup(onChange: (patch: Partial<Settings>) => void) {
   const side = field('Вы играете', [['w', 'Белыми'], ['b', 'Чёрными'], ['random', 'Случайно']], 'side');
   const level = field('Уровень', LEVELS.map((l, i): [string, string] => [String(i), l.name]), 'level', el, Number);
   const time = field('Время', TIME_IDS.map((id): [string, string] => [id, TIME_LABELS[id]]), 'time');
+  const events = field('Случайные события', [['off', 'Выключены'], ['on', 'Включены']], 'events', el, (v) => v === 'on');
 
   // Оформление и звук: свёрнуто, чтобы панель не росла
   const more = document.createElement('details');
@@ -89,6 +90,7 @@ export function createSetup(onChange: (patch: Partial<Settings>) => void) {
       side.select.value = s.side;
       level.select.value = String(s.level);
       time.select.value = s.time;
+      events.select.value = s.events ? 'on' : 'off';
       sound.select.value = s.sound ? 'on' : 'off';
       soundSet.select.value = s.soundSet;
       soundSet.row.hidden = !s.sound;

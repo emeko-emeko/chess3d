@@ -1,0 +1,66 @@
+.menu {
+  position: fixed;
+  inset: 0;
+  z-index: 5; /* над панелью (2) */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 11, 14, 0.6);
+  backdrop-filter: blur(6px);
+}
+.menu.full { background: var(--ui-bg-strong); backdrop-filter: none; } /* стартовый экран закрывает всё */
+.menu[hidden], .menu-toggle[hidden] { display: none; }
+.menu-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(340px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 24px;
+  color: var(--ui-text);
+  font: 16px/1.4 var(--ui-font);
+  background: var(--ui-bg-strong);
+  border-radius: 16px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4);
+}
+.menu-box h1 { margin: 0 0 8px; font: 600 40px/1 var(--ui-display); text-align: center; }
+.menu-box > button {
+  min-height: 48px;
+  font: 500 16px/1 var(--ui-font);
+  color: var(--ui-text);
+  background: var(--ui-raised);
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.menu-box > button:hover { background: var(--ui-raised-hover); }
+.menu-box > button.primary { color: var(--ui-on-accent); background: var(--ui-accent); }
+.menu-box button:focus-visible, .menu-box summary:focus-visible, .menu-toggle:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+.menu-toggle {
+  position: fixed;
+  z-index: 2;
+  top: 16px;
+  left: 16px;
+  min-height: 40px;
+  padding: 0 14px;
+  font: 500 15px/1 var(--ui-font);
+  color: var(--ui-text);
+  background: var(--ui-bg);
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.menu-section { display: flex; flex-direction: column; gap: 8px; }
+.menu-section summary { display: flex; align-items: center; justify-content: center; min-height: 48px; font: 500 16px/1 var(--ui-font); background: var(--ui-raised); border-radius: 8px; cursor: pointer; list-style: none; }
+.menu-section summary::-webkit-details-marker { display: none; }
+.menu-section summary:hover { background: var(--ui-raised-hover); }
+.menu-section[open] summary { margin-bottom: 0; }
+.menu-section label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--ui-text-2); }
+.menu-section input { min-height: 40px; padding: 0 8px; font: 15px var(--ui-font); color: var(--ui-text); background: var(--ui-raised); border: 0; border-radius: 8px; }
+.menu-section select { min-height: 40px; padding: 0 8px; font: 15px var(--ui-font); color: var(--ui-text); background: var(--ui-raised); border: 0; border-radius: 8px; }
+.menu-section div { display: flex; gap: 8px; }
+.menu-section div button { flex: 1; min-height: 44px; font: 500 15px/1 var(--ui-font); color: var(--ui-on-accent); background: var(--ui-accent); border: 0; border-radius: 8px; cursor: pointer; }
+.menu-section :focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }

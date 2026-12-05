@@ -1,5 +1,5 @@
 import { createClock, parseTimeControl, remaining, TIME_IDS, type TimeId } from '../src/game/clock';
-import { createGame, type Color, type PromotionType } from '../src/game/game';
+import { checkFen, createGame, type Color, type PromotionType } from '../src/game/game';
 import { FIRST_MOVE_MS } from '../src/game/match';
 
 /** Ходы и действия игрока (вход в место — отдельно, через join). */
@@ -32,7 +32,7 @@ export type JoinResult = { ok: true; seat: Color; token: string; state: RoomStat
  * Правила (легальность, исход) берутся из game/, поэтому подменённый клиентом ход отклоняется.
  */
 export function createRoom(now: () => number = Date.now, rnd: () => number = Math.random) {
-  const game = createGame();
+  const game = createGame(undefined, rnd); // события разыгрывает только сервер
   const clock = createClock(now);
   // Токены мест секретны: наружу уходит только занятость (см. state()).
   const tokens: Record<Color, string | null> = { w: null, b: null };
@@ -64,7 +64,7 @@ export function createRoom(now: () => number = Date.now, rnd: () => number = Mat
     const plies = game.history().length;
     if (!plies) return abortAt === null ? null : Math.max(0, abortAt - now());
     const tc = parseTimeControl(game.timeControl());
-    return tc ? remaining(tc, clock.read(), plies)[game.turn()] : null;
+    return tc ? remaining(tc, clock.read(), plies, undefined, game.skipped())[game.turn()] : null;
   }
 
   /** Отменяет партию или объявляет просрочку, если срок вышел; true — партия окончена этим вызовом. */
@@ -74,18 +74,19 @@ export function createRoom(now: () => number = Date.now, rnd: () => number = Mat
     if (!game.history().length) return game.abort();
     const side = game.turn();
     // Сервер мог проверить позже срока: потраченным считаем ровно весь запас стороны.
-    const budget = remaining(parseTimeControl(game.timeControl())!, { w: 0, b: 0 }, game.history().length);
+    const budget = remaining(parseTimeControl(game.timeControl())!, { w: 0, b: 0 }, game.history().length, undefined, game.skipped());
     clock.reset({ ...clock.read(), [side]: budget[side] });
     return game.flag(side);
   }
 
   /** Комната пары из поиска: время задано поиском, цвета случайные, на первый ход ограниченный срок. */
-  function forMatch(time: TimeId) {
+  function forMatch(time: TimeId, events = false) {
     matched = time;
+    if (events) game.setEvents(true);
   }
 
-  /** `time` — контроль времени из настроек вошедшего; действует только от создателя комнаты (первого). */
-  function join(color?: Color, token?: string, time?: string): JoinResult {
+  /** `time`, `start` (FEN расстановки 960) и `events` — от создателя комнаты (первого); чужая или битая позиция игнорируется, второй игрок режим не меняет. */
+  function join(color?: Color, token?: string, time?: string, start?: string, events?: unknown): JoinResult {
     checkFlag();
     if (token) {
       const seat = seatOf(token);
@@ -99,7 +100,9 @@ export function createRoom(now: () => number = Date.now, rnd: () => number = Mat
     const pick: Color | undefined = wanted ? (free(wanted) ? wanted : undefined) : (['w', 'b'] as Color[]).find(free);
     if (!pick) return { ok: false, error: 'Нет свободного места' };
     if (first) {
+      if (start && !matched && start.length < 100 && checkFen(start) === null) game.reset(start);
       game.setTimeControl(matched ?? TIME_IDS.find((id) => id === time) ?? 'none');
+      if (events === true && !matched) game.setEvents(true); // партия из поиска получила режим из идентификатора комнаты
       if (matched) abortAt = now() + FIRST_MOVE_MS;
     }
     const fresh = crypto.randomUUID();

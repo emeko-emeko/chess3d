@@ -1,0 +1,43 @@
+.editing .panel { display: none; }
+.editor {
+  position: fixed;
+  z-index: 2;
+  top: 16px;
+  right: 16px;
+  width: 320px;
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  color: var(--ui-text);
+  font: 15px/1.4 var(--ui-font);
+  background: var(--ui-bg);
+  border-radius: 16px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+}
+.editor[hidden] { display: none; }
+.editor h2 { margin: 0; font: 600 24px/1.2 var(--ui-display); }
+.editor p { margin: 0; min-height: 1.4em; color: var(--ui-danger); font-size: 13px; }
+.editor div { display: flex; gap: 8px; }
+.editor div > * { flex: 1; min-width: 0; }
+.editor-palette { display: grid !important; grid-template-columns: repeat(6, 1fr); }
+.editor-palette button { min-height: 44px; font-size: 26px; line-height: 1; padding: 0; }
+.editor button, .editor select, .editor input {
+  min-height: 40px;
+  font: 500 15px/1 var(--ui-font);
+  color: var(--ui-text);
+  background: var(--ui-raised);
+  border: 0;
+  border-radius: 8px;
+  padding: 0 8px;
+  cursor: pointer;
+}
+.editor input { cursor: text; font: 12px var(--ui-mono); }
+.editor button:hover { background: var(--ui-raised-hover); }
+.editor button[aria-pressed='true'] { background: var(--ui-accent); color: var(--ui-on-accent); }
+.editor button.primary { color: var(--ui-on-accent); background: var(--ui-accent); }
+.editor :focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+.editing .menu-toggle { display: none; }

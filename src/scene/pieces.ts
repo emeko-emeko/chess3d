@@ -263,6 +263,54 @@ export async function animateMove(root: THREE.Group, animator: Animator, m: Move
   if (m.promotion) promotePiece(root, m.to, m.promotion);
 }
 
+/** Что показать на доске при событии: одновременные перелёты фигур и (или) превращение одной из них. Правил шахмат сцена не знает. */
+export interface EventAnim {
+  moves: Array<{ from: string; to: string }>;
+  morph?: { square: string; type: PieceType };
+}
+
+const EVENT_SECONDS = 0.5; // перелёты
+const MORPH_SECONDS = 0.35; // фигура сжимается, затем новая вырастает
+
+/** Анимация события, около 0,8 с: фигуры меняются местами или прыгают по дуге, замена и превращение — «схлопывание». */
+export async function animateEvent(root: THREE.Group, animator: Animator, e: EventAnim): Promise<void> {
+  const legs = e.moves
+    .map(({ from, to }) => {
+      const piece = pieceAt(root, from);
+      if (!piece) return null;
+      const start = piece.position.clone();
+      const end = squareToPosition(to);
+      const squares = Math.hypot(end.x - start.x, end.z - start.z) / SQUARE_SIZE;
+      const lift = piece.userData.type === 'n' ? KNIGHT_LIFT : LIFT + ARC_PER_SQUARE * squares;
+      return { piece, to, start, end, lift };
+    })
+    .filter((l) => !!l);
+  if (legs.length) {
+    await animator.run(EVENT_SECONDS, (k) => {
+      for (const l of legs) {
+        l.piece.position.set(
+          l.start.x + (l.end.x - l.start.x) * k,
+          BOARD_TOP + Math.sin(Math.PI * k) * l.lift,
+          l.start.z + (l.end.z - l.start.z) * k,
+        );
+      }
+    });
+    for (const l of legs) l.piece.name = l.to; // переименуем разом: при обмене клетки друг друга занимают
+  }
+  if (e.morph) {
+    const old = pieceAt(root, e.morph.square);
+    if (!old) return;
+    await animator.run(MORPH_SECONDS, (k) => old.scale.setScalar(1 - 0.95 * k));
+    const color: PieceColor = old.userData.color;
+    removePiece(root, e.morph.square);
+    const fresh = createPiece(e.morph.type, color, e.morph.square);
+    fresh.scale.setScalar(0.05);
+    root.add(fresh);
+    await animator.run(MORPH_SECONDS, (k) => fresh.scale.setScalar(0.05 + 0.95 * k));
+    fresh.scale.setScalar(1);
+  }
+}
+
 function removePiece(root: THREE.Group, square: string): void {
   const piece = pieceAt(root, square);
   if (!piece) return;

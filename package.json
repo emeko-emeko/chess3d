@@ -9,7 +9,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "chess.js": "^1.4.0",
+    "chessops": "^0.15.2",
     "n8ao": "^1.10.3",
     "partyserver": "^0.5.10",
     "qrcode-generator": "^2.0.4",

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createLobby } from '../party/lobby';
-import { matchRoomId, matchTime, SEARCH_TIMES } from '../src/game/match';
+import { matchEvents, matchRoomId, matchTime, SEARCH_TIMES } from '../src/game/match';
 
 const lobby = () => createLobby(() => 'id');
 
@@ -55,5 +55,18 @@ describe('очередь поиска', () => {
     const l = lobby();
     for (const time of ['none', '1+1', '', undefined]) expect(l.join('a', time).ok).toBe(false);
     expect(l.count()).toBe(0);
+  });
+});
+
+describe('поиск со случайными событиями', () => {
+  it('пару получают только игроки с одинаковым положением переключателя', () => {
+    const l = lobby();
+    l.join('a', '180+2');
+    expect(l.join('b', '180+2', true)).toEqual({ ok: true, match: null });
+    expect(l.join('c', '180+2', true)).toEqual({ ok: true, match: { ids: ['b', 'c'], room: 'me_180_2_id' } });
+    expect(matchEvents('me_180_2_id')).toBe(true);
+    expect(matchTime('me_180_2_id')).toBe('180+2');
+    expect(matchEvents('m_180_2_id')).toBe(false);
+    expect(matchEvents('me_7_7_x')).toBe(false);
   });
 });

@@ -19,6 +19,10 @@ export interface PanelState {
   canUndo: boolean;
   /** Открытый разбор: показанный ход, пометки по ходам и переход по нажатию. */
   review: { ply: number; marks: Array<Mark | null>; select(ply: number): void } | null;
+  /** Режим событий: текст события под строкой вызвавшего хода (ключ — номер хода с 1). */
+  notes?: Record<number, string>;
+  /** Режим событий: перевес по фигурам на доске вместо взятых. */
+  lead?: number;
 }
 
 const REASON = {
@@ -158,11 +162,11 @@ export function createPanel(
   let cards: Record<Color, ReturnType<typeof playerCard>> = { w: bottom, b: top };
 
   return {
-    update({ moves, captured, outcome, turn: side, resign, names, bottom: near, canUndo, review }: PanelState) {
+    update({ moves, captured, outcome, turn: side, resign, names, bottom: near, canUndo, review, notes = {}, lead: boardLead }: PanelState) {
       cards = near === 'w' ? { w: bottom, b: top } : { w: top, b: bottom };
       const running = outcome.over ? null : side;
       turn.textContent = running ? (side === 'w' ? 'Ход белых' : 'Ход чёрных') : '';
-      const lead = materialBalance(captured);
+      const lead = boardLead ?? materialBalance(captured);
       for (const c of ['w', 'b'] as const) {
         const card = cards[c];
         card.el.dataset.active = String(running === c);
@@ -213,8 +217,10 @@ export function createPanel(
           n.textContent = String(i + 1);
           li.append(n, cell(2 * i + 1), cell(2 * i + 2));
           if (!review && 2 * i + 2 >= moves.length) li.className = 'last';
-          return li;
-        }),
+          // событие, вызванное одним из ходов этой строки, — отдельная строка под ней
+          const text = [notes[2 * i + 1], notes[2 * i + 2]].filter(Boolean);
+          return text.length ? [li, ...text.map((t) => Object.assign(document.createElement('li'), { className: 'event', textContent: `✦ ${t}` }))] : [li];
+        }).flat(),
       );
       sheet.hidden = !moves.length;
       if (review) {

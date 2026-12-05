@@ -1,0 +1,22 @@
+.event-banner {
+  position: fixed;
+  z-index: 3;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(420px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 10px 16px;
+  color: var(--ui-text);
+  font: 500 15px/1.35 var(--ui-font);
+  text-align: center;
+  background: var(--ui-bg);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3), inset 0 0 0 1px var(--ui-accent);
+  pointer-events: none; /* не мешает целиться в клетки */
+  animation: event-banner-in 0.25s var(--ui-ease);
+}
+.event-banner[hidden] { display: none; }
+@keyframes event-banner-in { from { opacity: 0; transform: translate(-50%, -8px); } }
+@media (prefers-reduced-motion: reduce) { .event-banner { animation: none; } }
+@media (max-width: 720px) { .event-banner { top: auto; bottom: 72px; } }

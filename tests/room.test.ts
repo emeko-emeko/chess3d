@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createRoom } from '../party/room';
+import { createGame } from '../src/game/game';
+import { remaining } from '../src/game/clock';
 
 function twoPlayers() {
   const room = createRoom();
@@ -260,5 +262,83 @@ describe('комната с контролем времени', () => {
     wait(60_000);
     expect(room.state().spent.b).toBe(1000);
     expect(room.timeLeft()).toBeNull();
+  });
+});
+
+describe('расстановка 960 в комнате', () => {
+  const start = 'bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w KQkq - 0 1'; // расстановка 960
+
+  it('создатель задаёт позицию, второй игрок её не меняет, битая позиция игнорируется', () => {
+    const room = createRoom();
+    room.join(undefined, undefined, undefined, start);
+    expect(room.state().fen).toBe(start);
+    room.join(undefined, undefined, undefined, 'мусор');
+    expect(room.state().fen).toBe(start);
+    const other = createRoom();
+    other.join(undefined, undefined, undefined, 'мусор');
+    expect(other.state().fen).toContain('rnbqkbnr/pppppppp');
+  });
+});
+
+describe('случайные события в комнате', () => {
+  const seeded = (seed: number) => () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const QUIET = ['e2e3', 'e7e6', 'd2d3', 'd7d6', 'a2a3', 'a7a6', 'b2b3', 'b7b6', 'h2h3', 'h7h6'];
+  const playAll = (room: ReturnType<typeof createRoom>, a: { token: string }, b: { token: string }) => {
+    QUIET.forEach((m, i) => room.act(i % 2 ? b.token : a.token, { type: 'move', from: m.slice(0, 2), to: m.slice(2, 4) }));
+  };
+
+  it('флаг создателя действует, флаг второго нет; клиент без генератора читает состояние', () => {
+    const room = createRoom(() => 0, seeded(5));
+    const a = room.join(undefined, undefined, '180+2', undefined, true);
+    const b = room.join(undefined, undefined, 'none', undefined, false);
+    if (!a.ok || !b.ok) throw new Error('нет мест');
+    expect(room.state().pgn).toContain('"RandomEvents":"on"');
+    const white = a.seat === 'w' ? a : b;
+    const black = a.seat === 'w' ? b : a;
+    playAll(room, white, black);
+    const client = createGame(undefined, null);
+    expect(client.load(room.state().pgn)).toBe(true);
+    expect(client.events()).toHaveLength(1);
+    expect(client.fen()).toBe(room.state().fen);
+  });
+
+  it('партия из поиска включает режим, а join с events:false его не выключает', () => {
+    const room = createRoom(() => 0, seeded(5));
+    room.forMatch('180+2', true);
+    room.join(undefined, undefined, 'none', undefined, false);
+    expect(room.state().pgn).toContain('RandomEvents');
+  });
+
+  it('без флага событий нет', () => {
+    const room = createRoom(() => 0, seeded(5));
+    const a = room.join(undefined, undefined, 'none');
+    const b = room.join();
+    if (!a.ok || !b.ok) throw new Error('нет мест');
+    const white = a.seat === 'w' ? a : b;
+    const black = a.seat === 'w' ? b : a;
+    playAll(room, white, black);
+    expect(room.state().pgn).not.toContain('RandomEvents');
+  });
+
+  it('после пропуска хода остаток считается без добавки за него', () => {
+    for (let s = 1; s < 500; s++) {
+      let t = 0;
+      const room = createRoom(() => t, seeded(s * 7919));
+      const a = room.join(undefined, undefined, '180+2', undefined, true);
+      const b = room.join();
+      if (!a.ok || !b.ok) throw new Error('нет мест');
+      const white = a.seat === 'w' ? a : b;
+      const black = a.seat === 'w' ? b : a;
+      playAll(room, white, black);
+      const client = createGame(undefined, null);
+      client.load(room.state().pgn);
+      if (client.skipped().w + client.skipped().b === 0) continue;
+      t = 1000; // секунда на ход ходящей стороны
+      const spent = { w: 0, b: 0, [client.turn()]: 1000 };
+      const left = remaining({ base: 180000, inc: 2000 }, spent, client.history().length, undefined, client.skipped())[client.turn()];
+      expect(room.timeLeft()).toBe(left);
+      return;
+    }
+    throw new Error('пропуск не выпал');
   });
 });

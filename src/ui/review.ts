@@ -1,8 +1,8 @@
-import { Chess } from 'chess.js';
 import type { EngineMove } from '../ai/engine';
-import type { Outcome } from '../game/game';
+import { eventText } from '../game/events';
+import { sanFor, type Outcome } from '../game/game';
 import {
-  analyseGame, formatScore, MARK_NAMES, markMove, reviewPositions, winChance, type Evaluation, type ReviewPosition,
+  analyseGame, formatScore, MARK_NAMES, markMove, reviewPositions, winChance, type Evaluation, type Mark, type ReviewPosition,
 } from '../game/review';
 
 interface Deps {
@@ -16,13 +16,7 @@ interface Deps {
 /** "12. Nf3" или "12… Nf3" */
 const moveLabel = (ply: number, san: string) => `${Math.ceil(ply / 2)}${ply % 2 ? '.' : '…'} ${san}`;
 
-function san(fen: string, m: EngineMove): string {
-  try {
-    return new Chess(fen).move(m).san;
-  } catch {
-    return m.from + m.to;
-  }
-}
+const san = (fen: string, m: EngineMove) => sanFor(fen, m);
 
 /** Разбор партии: листание ходов (кнопки, ←/→, Home/End), шкала оценки, лучший ход, пометки. Партию не меняет. */
 export function createReview({ analyse, cancel, onChange }: Deps) {
@@ -69,6 +63,15 @@ export function createReview({ analyse, cancel, onChange }: Deps) {
     return move && evals[n - 1] && evals[n] ? markMove(evals[n - 1], evals[n], move) : null;
   };
 
+  /** Пометки по номерам из списка ходов: [0] — первый ход. */
+  function historyMarks(): Array<Mark | null> {
+    const marks: Array<Mark | null> = [];
+    positions.forEach((p, i) => {
+      if (p.move) marks[p.ply - 1] = markAt(i);
+    });
+    return Array.from(marks, (m) => m ?? null);
+  }
+
   function render() {
     const { fen, move } = positions[ply];
     const e = evals[ply];
@@ -79,9 +82,12 @@ export function createReview({ analyse, cancel, onChange }: Deps) {
     bestText.textContent = e?.best ? `Лучший ход: ${san(fen, e.best)}` : '';
     const mark = markAt(ply);
     const better = mark && evals[ply - 1]?.best;
-    moveText.textContent = !move
+    const here = positions[ply];
+    moveText.textContent = here.event
+      ? `✦ ${eventText(here.event)}`
+      : !move
       ? 'Начальная позиция'
-      : moveLabel(ply, move.san) + (mark ? ` ${mark} ${MARK_NAMES[mark]}.` : '') +
+      : moveLabel(here.ply, move.san) + (mark ? ` ${mark} ${MARK_NAMES[mark]}.` : '') +
         (better ? ` Лучше было ${san(positions[ply - 1].fen, better)}` : '');
     moveText.dataset.mark = mark ?? '';
     progress.textContent = failed ? 'Не удалось посчитать оценки' : `Расчёт: ${done} из ${positions.length}`;
@@ -146,7 +152,12 @@ export function createReview({ analyse, cancel, onChange }: Deps) {
     /** Что показать на доске и в списке ходов; null, если разбор закрыт. */
     view: () =>
       active
-        ? { position: positions[ply], best: evals[ply]?.best ?? null, ply, marks: positions.slice(1).map((_, i) => markAt(i + 1)), select: go }
+        ? {
+            position: positions[ply], best: evals[ply]?.best ?? null, ply: positions[ply].ply,
+            // пометки и выбор хода в панели считаются по списку ходов, где события не занимают места (пропуск занимает «—»)
+            marks: historyMarks(),
+            select: (h: number) => go(Math.max(0, positions.findIndex((p) => p.ply === h && (p.move || p.event?.kind === 'skip')))),
+          }
         : null,
   };
 }
