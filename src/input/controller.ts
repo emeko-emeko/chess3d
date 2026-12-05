@@ -55,7 +55,7 @@ export function createController({ dom, camera, pieces, animator, highlights, ga
   let selected: string | null = null;
   let targets: Target[] = [];
   let pre: { from: string; to: string; promotion?: PromotionType }[] = []; // очередь премувов
-  let rightDown: string | null = null; // клетка, где нажата правая кнопка
+  let rightDown: { square: string; shift: boolean } | null = null; // где и с каким Shift нажата правая кнопка
   let drawn: { from: string; to: string }[] = []; // стрелки и круги игрока
   const clearDrawn = () => {
     if (!drawn.length) return;
@@ -246,7 +246,8 @@ export function createController({ dom, camera, pieces, animator, highlights, ga
     // не основной указатель (второй палец) — это щипок камеры, не клик
     if (e.button !== 0 || !e.isPrimary) {
       press = null;
-      rightDown = e.button === 2 ? ground(e) : null;
+      const square = e.button === 2 ? ground(e) : null;
+      rightDown = square ? { square, shift: e.shiftKey } : null;
       return;
     }
     const square = (!locked() || (waiting() && !busy)) && e.pointerType === 'mouse' ? squareAt(e) : null;
@@ -283,13 +284,16 @@ export function createController({ dom, camera, pieces, animator, highlights, ga
     const p = press;
     press = null;
     if (e.button === 2 && rightDown) {
-      const from = rightDown;
+      const { square: from, shift } = rightDown;
       const to = ground(e);
       rightDown = null;
       if (!to) return;
-      if (from === to && waiting() && (pre.length || selected)) {
-        pre = []; // правый клик по месту: отмена премувов
-        select(null);
+      if (!shift) {
+        // обычный правый клик по месту: отмена премувов; рисовать можно только с Shift
+        if (from === to && waiting() && (pre.length || selected)) {
+          pre = [];
+          select(null);
+        }
         return;
       }
       const i = drawn.findIndex((d) => d.from === from && d.to === to);

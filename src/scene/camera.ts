@@ -38,6 +38,9 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, dom: HTMLElemen
   // ПКМ — вращение, колёсико (зажать) — перемещение по доске, ЛКМ свободна для ввода ходов.
   controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
   controls.enablePan = true;
+  // Shift + правая кнопка рисует стрелки и круги (input/controller.ts): камера на этот жест не реагирует.
+  // Слушаем в фазе перехвата на window, до OrbitControls, который читает кнопки в момент нажатия.
+  addEventListener('pointerdown', (e) => (controls.mouseButtons.RIGHT = e.shiftKey ? null : THREE.MOUSE.ROTATE), true);
   controls.screenSpacePanning = false; // скользим по плоскости доски, не взлетаем
   controls.enableDamping = true;
   controls.minPolarAngle = LIMITS.minPolar;
