@@ -5,6 +5,16 @@ const targets = (g: ReturnType<typeof createGame>, sq: string) =>
   g.legalMoves(sq).map((t) => t.to).sort();
 
 describe('game', () => {
+  it('превращение только в ферзя, ладью, слона или коня: король, пешка и мусор отклоняются', () => {
+    for (const bad of ['k', 'p', 'x', '', 5, {}]) {
+      const g = createGame('4k3/P7/8/8/8/8/8/4K3 w - - 0 1');
+      expect(g.move('a7', 'a8', bad as never)).toBeNull();
+      expect(g.fen()).toBe('4k3/P7/8/8/8/8/8/4K3 w - - 0 1');
+    }
+    const g = createGame('4k3/P7/8/8/8/8/8/4K3 w - - 0 1');
+    expect(g.move('a7', 'a8', 'n')).toMatchObject({ promotion: 'n' });
+  });
+
   it('premoveTargets: очередь премувов считает позицию после предыдущих', () => {
     const g = createGame();
     g.move('e2', 'e4'); // ходят чёрные; белые ставят премувы

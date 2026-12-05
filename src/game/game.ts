@@ -106,6 +106,8 @@ function targetsOf(pos: Position, square: string): Target[] {
   return [...out.values()];
 }
 
+const PROMOTIONS: readonly PromotionType[] = ['q', 'r', 'b', 'n'];
+
 /** Ход по клеткам интерфейса или движка: рокировку понимаем и как «король на g1», и как «король на свою ладью». */
 function resolve(pos: Position, from: string, to: string, promotion?: PromotionType): NormalMove | undefined {
   const f = parseSquare(from);
@@ -122,7 +124,8 @@ function resolve(pos: Position, from: string, to: string, promotion?: PromotionT
   }
   if (target === undefined) return undefined;
   if (piece.role === 'pawn' && squareRank(target) === (pos.turn === 'white' ? 7 : 0)) {
-    return promotion ? { from: f, to: target, promotion: charToRole(promotion) } : undefined; // без выбора фигуры хода нет
+    // без выбора фигуры хода нет; значение приходит и от клиента онлайн, поэтому принимаем только ферзя, ладью, слона и коня (не короля, не пешку)
+    return PROMOTIONS.includes(promotion as PromotionType) ? { from: f, to: target, promotion: charToRole(promotion!) } : undefined;
   }
   return { from: f, to: target };
 }
